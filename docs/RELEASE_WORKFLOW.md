@@ -128,17 +128,51 @@ Yêu cầu thực hiện “push code” cho phép audit, selective stage, commi
 14. Kiểm lại remote main, ancestry và GitHub Actions trước push. Mặc định push fast-forward trực tiếp vào `main`, đúng một ref và không tự kèm tags; không force-push, `--all`, `--mirror` hoặc toàn bộ refs. Nếu remote thay đổi bất ngờ, conflict, policy yêu cầu PR hoặc có build/publish ngoài ý muốn, dừng và báo cáo.
 15. Sau push được phép, xác minh local/remote main cùng commit, upstream đúng và working tree sạch. Nếu cần đổi tên local branch thành `main`, chỉ làm khi an toàn; local main đã tồn tại và khác lịch sử thì dừng, không xóa/ghi đè. Không tự tạo branch phụ/PR, không rewrite lịch sử public. Xác minh commit cuối và source/binary pairing.
 16. Khi được phép, tạo release tag trên đúng commit phát hành; không tag local backup history.
-17. Khi được phép, tạo GitHub Release và upload đúng assets đã chốt hash. Public checksum chỉ liệt kê public assets; không kèm báo cáo AI, đường dẫn cá nhân hoặc notes nội bộ.
+17. Khi được phép, tạo GitHub Release và upload đúng 6 file đã chốt hash theo Mục 6; dùng notes song ngữ làm Release body. Public checksum chỉ liệt kê 5 file upload khác; không kèm báo cáo AI, đường dẫn cá nhân hoặc notes nội bộ.
 18. Xác minh online assets, URL, SHA-256, updater signature và OTA thực tế. Không báo OTA PASS chỉ từ installer cục bộ.
 19. Kiểm tra lại branch/upstream/status sau phát hành, bảo toàn candidate đã duyệt và chuẩn bị phiên bản tiếp theo trên ancestry public mới nhất.
 
 ### Chính sách asset và preparation
 
 - GitHub repository: application/installer source (gồm `installer-app/src-tauri/src/payload.rs`), tests, scripts, cấu hình, lockfiles, manifest, AGENTS/README/workflow, LICENSE/NOTICE và branding hợp lệ. Public updater key trong cấu hình được giữ công khai.
-- GitHub Releases: custom installer, NSIS updater, `.sig`, portable ZIP, corresponding-source ZIP, `latest.json`, `notes.md` và `SHA256SUMS.txt`. Notes hướng tới người dùng, không chứa DRAFT/quy trình nội bộ; `latest.json` giữ đúng version, URL và signature hợp lệ.
+- GitHub Releases: đúng 6 file upload theo Mục 6 và 2 archive source do GitHub tạo. `notes.md` chỉ làm Release body, corresponding-source ZIP thủ công giữ local/backup; chỉ loại ZIP thủ công khỏi upload khi gate archive tự động của đúng release commit đã PASS. `latest.json` giữ đúng version, URL, platform keys và signature hợp lệ.
 - Local only: `docs/chat/`, `scratch/`, build cache/dependencies/dist, review/candidate/preparation folders, rollback inventories, báo cáo kỹ thuật từng phiên, safety refs và history local cũ. Giữ trên đĩa, không xóa.
 - Never publish: private signing key, passphrase, credentials, tokens, passwords, private certificates và dữ liệu cá nhân. Ignore không thay thế kiểm tra nội dung.
 - Finalization không gọi production build: tạo manifest/source ZIP bằng source-only tooling; copy có kiểm hash binary/`.sig` không đổi sang thư mục preparation nhỏ; cập nhật notes/latest/checksum; kiểm đầy đủ trước duyệt.
 - Nếu build input không chứng minh được là không đổi, dừng báo cáo trước, không tự rebuild. Tài liệu public chỉ dùng relative paths hoặc biến môi trường; đường dẫn/tài khoản/backup cá nhân chỉ lưu local.
 - Các bước Git và release cần đúng phạm vi quyền đã cấp theo Mục 5; yêu cầu push code không cho phép tag/publish. Preparation đơn thuần không tự cho phép push. Nếu branch protection yêu cầu PR, dừng để báo cáo thay vì tự mở hoặc vượt qua PR.
 - Các ngoại lệ lịch sử đã được chấp nhận chỉ có hiệu lực cho phạm vi/checkpoint đó; lỗi, dữ liệu riêng tư hoặc whitespace mới phải được kiểm và xử lý riêng. Không tự xóa file, cache hoặc backup để vượt kiểm tra.
+
+## 6. Chuẩn Release Notes và bộ Assets cho mọi phiên bản
+
+### 6.1. Notes song ngữ từ thay đổi thực tế
+
+- Đối chiếu source/tag và nội dung Release trước đó. Viết tiếng Việt trước, tiếng Anh sau, khoảng 3–6 bullet ngắn mỗi ngôn ngữ; hai phần tương đương về ý nghĩa và phạm vi. Không lặp tính năng đã có ở bản trước như tính năng mới.
+- Chỉ nêu tính năng, sửa lỗi và cải thiện có bằng chứng source/kiểm chứng phù hợp. Không đưa Git Audit, báo cáo AI, backup, giai đoạn nội bộ, đường dẫn máy hoặc tuyên bố test/runtime chưa chạy vào notes.
+- `docs/releases/v<version>.md` là bản notes được quản lý trong source; copy đúng nội dung sang `notes.md` local, `latest.json.notes` và Release body. Không upload notes thành asset riêng. Không tạo draft/Release trên GitHub khi mới được phép preparation.
+
+### 6.2. Mẫu chuẩn: 6 upload và 2 source archives tự động
+
+Dùng version tương ứng, upload đúng các file sau:
+
+1. `latest.json`
+2. `oryvia-<version>-portable-windows-x64.zip`
+3. `Oryvia-Setup-<version>.exe`
+4. `Oryvia_<version>_x64-setup.exe`
+5. `Oryvia_<version>_x64-setup.exe.sig`
+6. `SHA256SUMS.txt`
+
+GitHub tự bổ sung **Source code (zip)** và **Source code (tar.gz)**, thành tổng 8 Assets hiển thị. `SHA256SUMS.txt` chứa đúng 5 file upload khác, không tự hash, không chứa notes, source ZIP local hoặc báo cáo nội bộ. Không upload nguyên thư mục output của release tooling nếu còn các file trung gian.
+
+### 6.3. Gate corresponding source và bảo toàn dữ liệu
+
+- Giữ corresponding-source ZIP thủ công trên máy và trong backup; kiểm hash các bản copy. Không xóa candidate/staging/cache cũ; tạo preparation/upload directory mới và tái sử dụng binary/signature đã kiểm. Tooling có thể sinh notes/source/checksum trung gian; phải chuẩn hóa bộ upload theo Mục 6.2 trước phát hành.
+- Chỉ được bỏ source ZIP thủ công khỏi danh sách upload khi cả ZIP và TAR.GZ GitHub tạo cho **đúng commit phát hành** đã được kiểm: đủ source app/installer (gồm `payload.rs`), build scripts, configs/lockfiles, assets, LICENSE/NOTICE và manifest; đối chiếu từng path/hash sau khi bỏ root-folder prefix. Không chứa report riêng tư, credentials, cache hoặc generated payload ZIP.
+- Kiểm uncompressed bytes/inventory thay vì đòi compressed archive bytes bất biến. Tuân thủ `.gitattributes`; không renormalize source để vượt manifest. Archive của main/commit cũ chỉ là kiểm baseline, không thay thế kiểm cuối sau commit/push/tag.
+- Nếu tài liệu/notes tracked thay đổi, cập nhật manifest và source ZIP, chuẩn bị allowlist commit riêng theo quyền đã cấp. Nếu commit cuối chưa tồn tại hoặc chưa thể tải archive tự động tương ứng, đánh dấu gate pending, chưa báo publish-ready và không tự thêm/bớt assets hoặc publish để vượt gate. Giữ ZIP local làm phương án bảo toàn source.
+
+### 6.4. Release metadata và quyền publish
+
+- Chuẩn bị tag `v<version>`, title `Oryvia v<version>`, stable release (`prerelease=false`) và đặt Latest khi người dùng cho phép publish. Khóa đúng final commit, không dùng tree ID thay commit ID.
+- Trước tạo tag/Release, kiểm lại tag/Release chưa tồn tại, kể cả draft với quyền đọc phù hợp; nếu chưa kiểm được phải ghi rõ SKIP/pending. Không sửa Release hoặc asset của phiên bản cũ.
+- Xác minh version, URL updater, platform keys, signatures, public checksums, nguồn tương ứng và secret scan; phân biệt artifact verification với Windows runtime/UAC/uninstall/OTA acceptance. Mọi upload/tag/publish cần quyền riêng, preparation không tự cho phép các hành động này.

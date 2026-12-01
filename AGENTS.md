@@ -151,6 +151,13 @@ Mọi AI Agent bắt buộc đọc `AGENTS.md` và tài liệu liên quan trư�
 - Bắt buộc Final Git Audit và duyệt danh sách stage. Người dùng duyệt trước publish; tên candidate hoặc artifact verification không thay thế nghiệm thu runtime.
 - Quy trình lâu dài nằm trong `docs/RELEASE_WORKFLOW.md`; duy trì tài liệu cho các phiên bản tiếp theo. Ngoại lệ đã duyệt chỉ áp dụng cho phạm vi/checkpoint tương ứng, không tự động áp dụng cho lỗi, whitespace hoặc dữ liệu riêng tư mới.
 
+### Chuẩn Release Notes và bộ assets
+
+- Release Notes phải có tiếng Việt trước, tiếng Anh sau, mỗi ngôn ngữ khoảng 3–6 đầu mục ngắn và tương đương nội dung. Đối chiếu tag/source và Release trước đó; chỉ mô tả thay đổi thực tế, không đưa audit, báo cáo AI, backup, quy trình nội bộ, đường dẫn cá nhân hoặc kết quả chưa xác minh vào notes.
+- Đồng bộ nội dung `notes.md`, `latest.json.notes` và mô tả Release. Giữ notes local làm Release body, không upload `notes.md` riêng.
+- Mẫu chuẩn gồm đúng 6 file upload theo version tương ứng: `latest.json`, `oryvia-<version>-portable-windows-x64.zip`, `Oryvia-Setup-<version>.exe`, `Oryvia_<version>_x64-setup.exe`, file `.sig` tương ứng và `SHA256SUMS.txt`. GitHub bổ sung Source code ZIP/TAR.GZ thành tổng 8 Assets; checksum public chỉ liệt kê 5 file upload khác.
+- Luôn giữ corresponding-source ZIP local và trong backup đã kiểm hash. Chỉ bỏ source ZIP thủ công khỏi danh sách upload sau khi xác minh cả archive ZIP/TAR.GZ tự động của đúng commit phát hành đủ source/build scripts/LICENSE/NOTICE và khớp manifest. Archive của commit cũ không chứng minh cho source mới; nếu chưa kiểm được, giữ gate pending và không publish. Chi tiết ở `docs/RELEASE_WORKFLOW.md`.
+
 ## 12. Kỷ luật bàn giao
 
 - Liệt kê file sửa, file mới, file loại trừ, tests PASS/FAIL/SKIP, rủi ro và blocker.
