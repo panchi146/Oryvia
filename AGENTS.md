@@ -9,6 +9,8 @@
 
 ## 1. Quy tắc Khởi đầu & Tiếp cận Mã nguồn
 
+Mọi AI Agent bắt buộc đọc `AGENTS.md` và tài liệu liên quan trước khi bắt đầu công việc, kể cả phiên chat mới. Xác minh trạng thái repository thực tế; không phụ thuộc vào lịch sử chat để suy ra quy tắc, quyền thực hiện hoặc checkpoint. Duy trì các quyết định kỹ thuật lâu dài trong tài liệu public phù hợp; hồ sơ riêng tư chỉ lưu local.
+
 1. **Đọc `PROJECT_SPEC.md` trước tiên:**
    - Trước khi thực hiện nhiệm vụ lớn, refactor, hoặc sửa module chưa quen, bắt buộc đọc kỹ [PROJECT_SPEC.md](docs/development/PROJECT_SPEC.md) để nắm cấu trúc và các khu vực nhạy cảm.
 2. **Kiểm tra code thực tế tại thời điểm hiện tại:**
@@ -25,7 +27,7 @@
 
 1. **Không can thiệp Git khi chưa được người dùng cho phép:**
    - KHÔNG tự ý chạy các lệnh thay đổi lịch sử hoặc trạng thái Git: `git commit`, `git reset`, `git checkout`, `git switch`, `git merge`, `git rebase`, `git stash`, `git restore`.
-   - Một chỉ dẫn tường minh của người dùng có thể cho phép thao tác cụ thể sau preflight và backup; quyền đó không tự mở rộng sang stage, commit, push hoặc publish.
+   - Chỉ dẫn của người dùng cho phép các thao tác đúng phạm vi được xác định ở Mục 8 sau preflight và backup; không tự mở rộng sang thay đổi ngoài yêu cầu hoặc publish Release.
    - Giữ nguyên các mốc commit Backup hiện có (`Backup 01` đến `Backup 20`...).
 2. **Không chạy lệnh phá hủy dữ liệu:**
    - Nghiêm cấm chạy các lệnh xóa file diện rộng (`rm -rf`, `Remove-Item -Recurse -Force`, `git clean -fd`) khi chưa có lệnh rõ ràng từ người dùng.
@@ -113,7 +115,11 @@
 
 ## 8. Git safety trước mỗi phiên bản
 
-- Bắt đầu bằng Git status, branch, HEAD, upstream và fetch/push remote; kiểm tra staged, unstaged, untracked và tracked-but-ignored files.
+- Trước mỗi tác vụ phát triển hoặc push, kiểm tra Git status, branch, HEAD, upstream và fetch/push remote; kiểm tra staged, unstaged, untracked và tracked-but-ignored files.
+- Mặc định làm việc trên `main` và push fast-forward trực tiếp vào remote `main` khi được phép. Không tự tạo branch phụ hoặc PR nếu remote policy không yêu cầu; không tự đổi branch nếu có nguy cơ mất hoặc ghi đè dữ liệu.
+- Yêu cầu thực hiện “push code” của người dùng cho phép audit, selective stage, commit và push đúng phạm vi thay đổi được yêu cầu nếu mọi kiểm tra đạt. Yêu cầu chỉ kiểm tra hoặc chuẩn bị push không phải quyền push. Quyền này không cho phép force-push, sửa lịch sử hoặc vượt qua hook/policy.
+- Nếu remote thay đổi bất ngờ, có conflict hoặc branch protection yêu cầu PR, dừng và báo cáo; không tự reset, merge, rebase, tạo PR hoặc thử cách vượt policy.
+- Trước push phải kiểm version, tests phù hợp, manifest, secret scan, staged diff và GitHub Actions; dừng nếu push kích hoạt build/publish ngoài ý muốn. Push source không đồng nghĩa với tạo tag hoặc publish Release.
 - Trước phiên bản mới, xác minh đồng bộ với remote và ancestry; không tự đổi remote, tạo lại repository hoặc sửa lịch sử.
 - Không force-push, merge unrelated histories, `reset --hard`, `git clean`, hoặc stage hàng loạt thiếu kiểm soát.
 - Chỉ stage danh sách đường dẫn đã được duyệt; kiểm tra staged diff trước commit. Commit và push phải được người dùng cho phép.
@@ -143,7 +149,7 @@
 - Phân biệt Git source, local/cache/report và GitHub Release assets. Source archive cần đầy đủ source installer, gồm `payload.rs`, nhưng loại payload ZIP sinh tự động.
 - Manifest hash byte chính xác; tuân thủ `.gitattributes`, không renormalize build inputs tùy tiện. Source/docs thay đổi cần manifest/source ZIP/checksum mới trong thư mục preparation riêng, không ghi đè candidate đã nghiệm thu.
 - Bắt buộc Final Git Audit và duyệt danh sách stage. Người dùng duyệt trước publish; tên candidate hoặc artifact verification không thay thế nghiệm thu runtime.
-- Quy trình chuẩn từ phiên bản tiếp theo nằm trong `docs/RELEASE_WORKFLOW.md`; xử lý unrelated histories ở v1.0.2 là thao tác chuẩn hóa một lần.
+- Quy trình lâu dài nằm trong `docs/RELEASE_WORKFLOW.md`; duy trì tài liệu cho các phiên bản tiếp theo. Ngoại lệ đã duyệt chỉ áp dụng cho phạm vi/checkpoint tương ứng, không tự động áp dụng cho lỗi, whitespace hoặc dữ liệu riêng tư mới.
 
 ## 12. Kỷ luật bàn giao
 

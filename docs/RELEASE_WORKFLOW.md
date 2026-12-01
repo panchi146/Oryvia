@@ -106,9 +106,13 @@ Local history cũ và lịch sử public có thể không cùng ancestry. Việc
 
 Binary candidate 1.0.2 đã được build và xác minh artifact; chưa tuyên bố Windows installer/UAC/uninstall hoặc OTA runtime PASS. Preparation source/notes/metadata giữ riêng trong `release-candidate/<version>-final-staging/` (hoặc tên mới nếu đã tồn tại), không thay candidate gốc. Khi thay docs/tooling sau build, đối chiếu source build-related, cấu hình, lockfiles, includes/resources và payload với source ZIP candidate, rồi mới tái sử dụng binary. `scripts/release.ps1` đọc Git log chỉ để tạo notes dự phòng; không dùng Git commit ID cho executable. Không gọi lại full script chỉ để finalization.
 
-## 5. Quy trình chuẩn từ v1.0.3
+## 5. Quy trình chuẩn cho các phiên bản tiếp theo
 
-1. Kiểm tra status, branch, HEAD, upstream và remote; fetch khi được phép, xác minh ancestry/đồng bộ trước sửa. Giữ local cache và báo cáo riêng.
+Mọi AI Agent phải đọc `AGENTS.md` và tài liệu liên quan trước mỗi tác vụ, kể cả phiên chat mới; không dựa vào lịch sử chat. Quy tắc và quyết định lâu dài phải được duy trì trong repository với nội dung portable, không gắn với tài khoản máy, backup path, commit hash hoặc số file của một lần phát hành.
+
+Yêu cầu thực hiện “push code” cho phép audit, selective stage, commit và push đúng phạm vi người dùng yêu cầu khi các kiểm tra đạt. Chỉ kiểm tra hoặc chuẩn bị push không cho phép push. Push source không cho phép tạo tag, publish Release hoặc upload assets. Không bỏ qua hooks hay remote policy.
+
+1. Kiểm tra status, branch, HEAD, upstream và fetch/push remote trước phát triển; fetch khi được phép, xác minh ancestry/đồng bộ trước sửa. Mặc định dùng `main`, giữ local cache và báo cáo riêng; không đổi branch nếu có nguy cơ ảnh hưởng dữ liệu.
 2. Thống nhất phạm vi lỗi/tính năng, giới hạn thay đổi và tiêu chí kiểm thử.
 3. Sửa source tối thiểu, bảo toàn chức năng cũ; không cập nhật dependencies ngoài phạm vi.
 4. Chạy kiểm thử phù hợp, đồng bộ version app/installer và lockfiles. Ghi rõ PASS/FAIL/SKIP, runtime chưa chạy.
@@ -119,10 +123,10 @@ Binary candidate 1.0.2 đã được build và xác minh artifact; chưa tuyên 
 9. Backup source, trạng thái Git chưa commit và artifacts; xác minh checksum và rollback. Safety ref không thay thế backup dữ liệu chưa commit.
 10. Final Git Audit: staged/unstaged/untracked/ignored/tracked-but-ignored, history, remote, secret, file lớn, required source và release metadata.
 11. Review allowlist file stage; source repository chỉ chứa source/config/lock/assets/docs hợp lệ. Release assets và local reports ở ngoài Git.
-12. Người dùng duyệt kết quả, tập source và phạm vi hành động tiếp theo. Không coi duyệt preparation là tự cho phép publish.
+12. Xác định quyền người dùng đã cấp cho tập source và hành động tiếp theo. Yêu cầu thực hiện push code bao gồm các bước audit/stage/commit/push trong đúng phạm vi nếu kiểm tra đạt; preparation hoặc audit đơn thuần không cho phép push/publish.
 13. Khi được phép, stage có chọn lọc từng path, kiểm tra staged diff/secret/manifest rồi commit. Kiểm tra manifest trên tập commit dự kiến với index tạm nếu cần, không stage index thật khi chưa được phép.
-14. Push đúng branch/upstream đã duyệt, không force-push, không `--all`, `--mirror` hoặc toàn bộ tags. Nếu remote đổi, dừng và tích hợp đúng quy trình.
-15. Đưa source vào `main` qua review/PR hoặc quy trình được duyệt; không rewrite lịch sử public. Xác minh commit cuối và source/binary pairing.
+14. Kiểm lại remote main, ancestry và GitHub Actions trước push. Mặc định push fast-forward trực tiếp vào `main`, đúng một ref và không tự kèm tags; không force-push, `--all`, `--mirror` hoặc toàn bộ refs. Nếu remote thay đổi bất ngờ, conflict, policy yêu cầu PR hoặc có build/publish ngoài ý muốn, dừng và báo cáo.
+15. Sau push được phép, xác minh local/remote main cùng commit, upstream đúng và working tree sạch. Nếu cần đổi tên local branch thành `main`, chỉ làm khi an toàn; local main đã tồn tại và khác lịch sử thì dừng, không xóa/ghi đè. Không tự tạo branch phụ/PR, không rewrite lịch sử public. Xác minh commit cuối và source/binary pairing.
 16. Khi được phép, tạo release tag trên đúng commit phát hành; không tag local backup history.
 17. Khi được phép, tạo GitHub Release và upload đúng assets đã chốt hash. Public checksum chỉ liệt kê public assets; không kèm báo cáo AI, đường dẫn cá nhân hoặc notes nội bộ.
 18. Xác minh online assets, URL, SHA-256, updater signature và OTA thực tế. Không báo OTA PASS chỉ từ installer cục bộ.
@@ -136,4 +140,5 @@ Binary candidate 1.0.2 đã được build và xác minh artifact; chưa tuyên 
 - Never publish: private signing key, passphrase, credentials, tokens, passwords, private certificates và dữ liệu cá nhân. Ignore không thay thế kiểm tra nội dung.
 - Finalization không gọi production build: tạo manifest/source ZIP bằng source-only tooling; copy có kiểm hash binary/`.sig` không đổi sang thư mục preparation nhỏ; cập nhật notes/latest/checksum; kiểm đầy đủ trước duyệt.
 - Nếu build input không chứng minh được là không đổi, dừng báo cáo trước, không tự rebuild. Tài liệu public chỉ dùng relative paths hoặc biến môi trường; đường dẫn/tài khoản/backup cá nhân chỉ lưu local.
-- Các bước 13–18 cần đúng phạm vi quyền người dùng cấp; preparation không tự stage, commit, push, tag hoặc publish.
+- Các bước Git và release cần đúng phạm vi quyền đã cấp theo Mục 5; yêu cầu push code không cho phép tag/publish. Preparation đơn thuần không tự cho phép push. Nếu branch protection yêu cầu PR, dừng để báo cáo thay vì tự mở hoặc vượt qua PR.
+- Các ngoại lệ lịch sử đã được chấp nhận chỉ có hiệu lực cho phạm vi/checkpoint đó; lỗi, dữ liệu riêng tư hoặc whitespace mới phải được kiểm và xử lý riêng. Không tự xóa file, cache hoặc backup để vượt kiểm tra.
