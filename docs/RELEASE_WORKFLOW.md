@@ -10,26 +10,40 @@
 | :--- | :--- | :---: | :--- |
 | **1. Source Git** | `src/`, `src-tauri/`, `installer-app/`, `installer/`, `scripts/`, `tests/`, `branding/`, `public/`, `docs/` (ngoại trừ `docs/chat/`), `migration/`, `install_safety.rs`, `taskbar_restore.rs`, lockfiles, configs | **Tracked & Committed** | Toàn bộ mã nguồn, tài nguyên, công cụ đóng gói và hồ sơ cần thiết để xây dựng ứng dụng từ nguồn sạch (lưu ý: việc tái lập binary byte-for-byte phụ thuộc vào môi trường toolchain, thời gian biên dịch và cấu hình build). |
 | **2. Generated / Cache Local** | `node_modules/`, `target/` (~14 GB), `dist/`, `gen/`, `payload.zip` | **Ignored Triệt Để** | Dữ liệu nhị phân và cache sinh ra tự động khi cài đặt dependencies hoặc biên dịch ứng dụng; có thể tạo lại khi có kết nối mạng và bộ công cụ phát triển cần thiết (Node/Bun, Rust stable toolchain, Cargo, Tauri CLI v2). |
-| **3. Review Builds** | `release-review/<timestamp>/` | **Ignored Triệt Để** | Các bản dựng thử nghiệm cục bộ sinh ra bởi `scripts/release.ps1` để chuyển giao sang máy ảo Windows VM kiểm thử. Có thể ở trạng thái PASS, FAIL hoặc chưa nghiệm thu. |
-| **4. Release Candidate** | `release-candidate/<version>-<build-id>/` | **Ignored Triệt Để** | Bộ artifact được trích xuất hoặc đánh dấu từ một đợt review thành công để chuyển vào môi trường kiểm thử nghiệm thu (VM) hoặc bản đã hoàn thành kiểm thử đang chờ người dùng quyết định thời điểm phát hành. |
+| **3. Review Builds (lịch sử)** | `release-review/<timestamp>/` | **Ignored Triệt Để** | Các bản dựng review từ quy trình cũ, giữ nguyên để tra cứu; không tạo thêm tầng build này trong quy trình hiện hành. Có thể ở trạng thái PASS, FAIL hoặc chưa nghiệm thu. |
+| **4. Release Candidate** | `release-candidate/<version>-<build-id>/` | **Ignored Triệt Để** | Một bộ artifact production-config được build trực tiếp một lần ở Phase 3; người dùng kiểm thử chính bộ này, rồi Phase 4 publish nguyên artifact đã nghiệm thu. |
 | **5. GitHub Release Assets** | Tải lên trang GitHub Releases tag `v<version>` | **KHÔNG commit vào Git tree** | Các file nhị phân phân phối chính thức cho người dùng và updater client. |
 
 ---
 
 ## 2. Quy Chuẩn Vòng Đời Bản Dựng (Build Lifecycle)
 
+**Quy trình hiện hành được phê duyệt ngày 2026-11-30:** Phase 2 chỉ đồng bộ source/version và tạo source review ZIP, không build installer. Phase 3 cần cho phép riêng để tạo **một** bộ candidate production-config trong `release-candidate/<version>-<build-id>`. Không tạo Review Build riêng trước candidate. Phase 4 publish chính xác artifact người dùng đã kiểm thử, không rebuild khi source/artifact không đổi.
+
 ```mermaid
 flowchart TD
-    A["Mã Nguồn Git Sạch\n(Working Tree Validated)"] --> B["Script release.ps1\n(Tự động đóng gói & ký Minisign)"]
-    B --> C["Review Build Thử Nghiệm\nrelease-review/YYYY-MM-DD_HHmmss/"]
-    C --> D["Chọn Candidate Để Nghiệm Thu\n(Trích xuất hoặc đánh dấu bản review)"]
-    D --> E["Kiểm Thử Thực Tế Trên VM\n(Theo checklist kịch bản đề xuất)"]
-    E --> F{"Người Dùng Phê Duyệt"}
-    F -- "Chưa đạt / Cần sửa" --> G["Ghi nhận ISSUE_LOG.md\nSửa code và tạo review build mới\n(Không sửa/ghi đè bản cũ)"]
-    F -- "Đạt phạm vi dự kiến" --> H["Phát Hành Chính Thức\n(Tải 7 assets lên GitHub Releases\nKhóa toàn vẹn - Không sửa đổi)"]
+    A["Phase 2: Source/version 1.0.2 + automated tests + source ZIP"] --> B["ChatGPT review / người dùng cho phép Phase 3"]
+    B --> C["Phase 3: Build một production-config candidate"]
+    C --> D["release-candidate/version-build-id: giữ hash và toàn bộ artifact"]
+    D --> E["Người dùng cài/nâng cấp và kiểm thử Windows"]
+    E --> F{"Nghiệm thu?"}
+    F -- "Đạt" --> G["Phase 4: Publish chính artifact đã kiểm thử; không rebuild"]
+    F -- "Cần sửa source" --> H["Sửa / candidate mới / kiểm thử lại; giữ candidate cũ"]
+    H --> C
 ```
 
-### 2.1. Bản Dựng Review (`release-review/<timestamp>/`)
+### 2.0. Toàn vẹn source và giới hạn OTA
+
+- Sau mọi sửa source cuối cùng, chạy `scripts/package-source-audit.ps1 -OutputDirectory <thư-mục-mới>` (không `-BaselineManifest`) để tạo lại `SOURCE_MANIFEST.sha256` và source ZIP. Mỗi dòng là SHA-256 lowercase, hai dấu cách, relative/path; sort ordinal theo path. Manifest không tự hash nhưng có trong ZIP.
+- Release source packaging phải fail-closed nếu thiếu/thừa path hoặc hash không khớp manifest; sau khi đóng ZIP đối chiếu từng entry/hash và manifest được nhúng. Không dùng manifest cũ để chứng minh source mới.
+- `scripts/release.ps1 -DryRun` chỉ validation và in kế hoạch, giữ early return trước signing credential/environment, build và ghi output. Default version hiện hành là 1.0.2, output kế hoạch ở `release-candidate/1.0.2-<build-id>`; có thể truyền `-Version` tường minh. Không chạy nhánh build ở Phase 2.
+- Kiểm thử nâng cấp qua installer cục bộ **không đồng nghĩa** OTA online PASS. Luồng 1.0.1 → 1.0.2 cần client truy cập được `latest.json` và signed updater asset tại endpoint test/prerelease phù hợp, được người dùng cho phép. Không tự publish để tạo endpoint.
+- Trạng thái OTA 1.0.1 → 1.0.2 hiện là **NOT RUN**, chờ Phase 3 và điều kiện endpoint. Không coi tên thư mục candidate hoặc automated tests là nghiệm thu runtime.
+- Nếu build inputs thay đổi sau khi thử nghiệm, cần candidate binary mới và kiểm thử lại. Nếu chỉ Git metadata/tài liệu không tham gia build thay đổi và có bằng chứng hash inputs không đổi, giữ binary/chữ ký đã kiểm tra, tạo source/metadata preparation riêng và xác minh lại; không ghi đè candidate gốc.
+
+### 2.1. Bản Dựng Review — lịch sử (`release-review/<timestamp>/`)
+
+Phần này ghi lại quy trình và ví dụ 1.0.0 trước ngày 2026-11-30. Không phải bước build của Phase 2–4 hiện hành.
 - Được tạo tự động bởi lệnh:
   ```powershell
   ./scripts/release.ps1 -Version "1.0.0"
@@ -47,14 +61,14 @@ flowchart TD
 
 ### 2.2. Ứng Viên Phát Hành (`release-candidate/<version>-<build-id>/`)
 - **Phân định hai trạng thái rõ ràng:**
-  1. **Candidate được chọn để nghiệm thu:** Bản dựng review hoàn chỉnh được chọn lọc để đưa vào môi trường máy ảo Windows VM độc lập nhằm kiểm tra thực tế.
+  1. **Candidate được tạo trực tiếp để nghiệm thu:** Một bộ artifact production-config duy nhất, build ở Phase 3 sau khi được cho phép, để người dùng cài và kiểm thử Windows.
   2. **Bản đã nghiệm thu và được phép phát hành:** Bản candidate đã hoàn thành các bước kiểm tra thực tế theo phạm vi mong muốn của người duy trì dự án và được phê duyệt xuất bản.
 - **Nguyên tắc xác thực:**
   - **Thao tác đổi tên thư mục đơn thuần không chứng minh được bản build đã được kiểm thử.** Kết quả kiểm tra phải luôn gắn liền với phạm vi kiểm thử cụ thể, số hiệu phiên bản và bảng mã băm SHA-256 đối chiếu của từng file artifact.
   - Tuyệt đối không tự ý tạo hoặc điền các biên bản nghiệm thu giả mạo khi chưa có kết quả kiểm thử thực tế từ người dùng.
 - **Checklist & Mẫu biên bản đề xuất (Không phải cổng phê duyệt bắt buộc cứng):**
   - Danh mục 12 kịch bản trong `CHECKLIST_WINDOWS_VM.md` và mẫu biên bản `RELEASE_APPROVAL.json` là **tài liệu đề xuất và hỗ trợ kiểm thử**, giúp người dùng có cơ sở đối chiếu rõ ràng; chúng không phải là điều kiện cổng kỹ thuật tự động ngăn cản quy trình nếu người dùng có kế hoạch kiểm thử theo phạm vi riêng.
-- **Minh bạch về lộ trình kiểm thử thực tế:**
+- **Lộ trình kiểm thử lịch sử (1.0.0 / 1.0.1, giữ để tra cứu):**
   - Người duy trì dự án dự kiến nghiệm thu cục bộ trên máy ảo Windows VM cho phiên bản 1.0.0 (cài đặt per-user/all-users, khởi động cùng Windows, phím tắt, giao diện Dynamic Island/Dock song ngữ, và gỡ cài đặt sạch).
   - Luồng cập nhật trực tuyến N → N+1 (tự động tải và cập nhật từ 1.0.0 lên 1.0.1 qua GitHub Releases) sẽ được kiểm thử thực tế khi phát hành bản 1.0.1.
   - Phần chưa kiểm thử trực tuyến này được công khai minh bạch trong tài liệu phát hành, không tự ý chuyển thành một cổng phê duyệt nhân tạo làm trì hoãn phát hành 1.0.0.
@@ -82,6 +96,44 @@ flowchart TD
    - Sổ tay quản lý sự cố `docs/ISSUE_LOG.md` và các tài liệu kiến trúc tiếp tục được quản lý chặt chẽ trong Git (`Tracked`).
 2. **Bảo toàn artifact cũ:**
    - Tuyệt đối không xóa, di chuyển hoặc ghi đè lên các gói review đã ký hoặc các bản phát hành lịch sử.
-   - Khi cần điều chỉnh mã nguồn hoặc tài liệu, phải tạo bản build mới với timestamp mới.
+   - Khi build inputs thay đổi, tạo candidate binary mới với timestamp mới. Thay đổi tài liệu/tooling không tham gia build chỉ cần bộ source/metadata preparation riêng sau khi chứng minh build inputs không đổi.
 3. **Đồng bộ hóa Corresponding Source Archive:**
-   - Khi có thay đổi trong mã nguồn, tooling đóng gói hoặc tài liệu hướng dẫn trong working tree, gói `oryvia-<version>-source.zip` và `SHA256SUMS.txt` cần được đóng gói lại tại lần build cuối cùng trước khi chính thức tải lên GitHub Release.
+   - Freeze binary và chữ ký theo SHA-256 sau kiểm thử. Source/docs/tooling/metadata thay đổi phải có manifest/source ZIP/checksum mới trong thư mục preparation riêng; giữ candidate gốc. Chỉ tái sử dụng binary khi đối chiếu được build inputs không đổi. Sau duyệt cuối, publish đúng tập asset đã chốt hash; không rebuild hoặc ký lại artifact không đổi.
+
+## 4. Chuẩn hóa một lần cho v1.0.2
+
+Local history cũ và lịch sử public có thể không cùng ancestry. Việc chuẩn bị v1.0.2 được người dùng cho phép giữ nguyên history local và working tree, tạo safety ref local, fetch remote, rồi đặt riêng branch preparation về `origin/main` bằng mixed reset sau preflight/backup. Đây là ngoại lệ một lần, không phải bước lặp lại mỗi release. Không merge unrelated histories, force-push hoặc mang safety refs/history chứa báo cáo chat lên GitHub. `master` cũ và các báo cáo local được giữ trên máy.
+
+Binary candidate 1.0.2 đã được build và xác minh artifact; chưa tuyên bố Windows installer/UAC/uninstall hoặc OTA runtime PASS. Preparation source/notes/metadata giữ riêng trong `release-candidate/<version>-final-staging/` (hoặc tên mới nếu đã tồn tại), không thay candidate gốc. Khi thay docs/tooling sau build, đối chiếu source build-related, cấu hình, lockfiles, includes/resources và payload với source ZIP candidate, rồi mới tái sử dụng binary. `scripts/release.ps1` đọc Git log chỉ để tạo notes dự phòng; không dùng Git commit ID cho executable. Không gọi lại full script chỉ để finalization.
+
+## 5. Quy trình chuẩn từ v1.0.3
+
+1. Kiểm tra status, branch, HEAD, upstream và remote; fetch khi được phép, xác minh ancestry/đồng bộ trước sửa. Giữ local cache và báo cáo riêng.
+2. Thống nhất phạm vi lỗi/tính năng, giới hạn thay đổi và tiêu chí kiểm thử.
+3. Sửa source tối thiểu, bảo toàn chức năng cũ; không cập nhật dependencies ngoài phạm vi.
+4. Chạy kiểm thử phù hợp, đồng bộ version app/installer và lockfiles. Ghi rõ PASS/FAIL/SKIP, runtime chưa chạy.
+5. Kiểm tra source inventory và manifest theo byte chính xác. `.gitattributes` giữ nguyên byte, tránh CRLF/LF bị đổi khi stage/checkout; không renormalize build inputs tùy tiện.
+6. Build release candidate khi build inputs đổi hoặc chưa có binary phù hợp. Backup/hash inputs trước build; không rebuild vì Git metadata hoặc docs không tham gia build.
+7. Ký updater qua secure prompt hoặc signing environment được bảo vệ. Không lưu passphrase, không đổi key; xác minh chữ ký với public key cấu hình. Binary/signature hợp lệ được giữ nguyên.
+8. Kiểm thử installer, portable, nâng cấp và các kịch bản Windows đã thống nhất. Phân biệt artifact validation với runtime/online OTA acceptance.
+9. Backup source, trạng thái Git chưa commit và artifacts; xác minh checksum và rollback. Safety ref không thay thế backup dữ liệu chưa commit.
+10. Final Git Audit: staged/unstaged/untracked/ignored/tracked-but-ignored, history, remote, secret, file lớn, required source và release metadata.
+11. Review allowlist file stage; source repository chỉ chứa source/config/lock/assets/docs hợp lệ. Release assets và local reports ở ngoài Git.
+12. Người dùng duyệt kết quả, tập source và phạm vi hành động tiếp theo. Không coi duyệt preparation là tự cho phép publish.
+13. Khi được phép, stage có chọn lọc từng path, kiểm tra staged diff/secret/manifest rồi commit. Kiểm tra manifest trên tập commit dự kiến với index tạm nếu cần, không stage index thật khi chưa được phép.
+14. Push đúng branch/upstream đã duyệt, không force-push, không `--all`, `--mirror` hoặc toàn bộ tags. Nếu remote đổi, dừng và tích hợp đúng quy trình.
+15. Đưa source vào `main` qua review/PR hoặc quy trình được duyệt; không rewrite lịch sử public. Xác minh commit cuối và source/binary pairing.
+16. Khi được phép, tạo release tag trên đúng commit phát hành; không tag local backup history.
+17. Khi được phép, tạo GitHub Release và upload đúng assets đã chốt hash. Public checksum chỉ liệt kê public assets; không kèm báo cáo AI, đường dẫn cá nhân hoặc notes nội bộ.
+18. Xác minh online assets, URL, SHA-256, updater signature và OTA thực tế. Không báo OTA PASS chỉ từ installer cục bộ.
+19. Kiểm tra lại branch/upstream/status sau phát hành, bảo toàn candidate đã duyệt và chuẩn bị phiên bản tiếp theo trên ancestry public mới nhất.
+
+### Chính sách asset và preparation
+
+- GitHub repository: application/installer source (gồm `installer-app/src-tauri/src/payload.rs`), tests, scripts, cấu hình, lockfiles, manifest, AGENTS/README/workflow, LICENSE/NOTICE và branding hợp lệ. Public updater key trong cấu hình được giữ công khai.
+- GitHub Releases: custom installer, NSIS updater, `.sig`, portable ZIP, corresponding-source ZIP, `latest.json`, `notes.md` và `SHA256SUMS.txt`. Notes hướng tới người dùng, không chứa DRAFT/quy trình nội bộ; `latest.json` giữ đúng version, URL và signature hợp lệ.
+- Local only: `docs/chat/`, `scratch/`, build cache/dependencies/dist, review/candidate/preparation folders, rollback inventories, báo cáo kỹ thuật từng phiên, safety refs và history local cũ. Giữ trên đĩa, không xóa.
+- Never publish: private signing key, passphrase, credentials, tokens, passwords, private certificates và dữ liệu cá nhân. Ignore không thay thế kiểm tra nội dung.
+- Finalization không gọi production build: tạo manifest/source ZIP bằng source-only tooling; copy có kiểm hash binary/`.sig` không đổi sang thư mục preparation nhỏ; cập nhật notes/latest/checksum; kiểm đầy đủ trước duyệt.
+- Nếu build input không chứng minh được là không đổi, dừng báo cáo trước, không tự rebuild. Tài liệu public chỉ dùng relative paths hoặc biến môi trường; đường dẫn/tài khoản/backup cá nhân chỉ lưu local.
+- Các bước 13–18 cần đúng phạm vi quyền người dùng cấp; preparation không tự stage, commit, push, tag hoặc publish.

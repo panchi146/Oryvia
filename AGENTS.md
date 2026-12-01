@@ -23,8 +23,9 @@
 
 ## 2. Kỷ luật Git & An toàn Dữ liệu
 
-1. **Tuyệt đối không can thiệp Git tự động:**
+1. **Không can thiệp Git khi chưa được người dùng cho phép:**
    - KHÔNG tự ý chạy các lệnh thay đổi lịch sử hoặc trạng thái Git: `git commit`, `git reset`, `git checkout`, `git switch`, `git merge`, `git rebase`, `git stash`, `git restore`.
+   - Một chỉ dẫn tường minh của người dùng có thể cho phép thao tác cụ thể sau preflight và backup; quyền đó không tự mở rộng sang stage, commit, push hoặc publish.
    - Giữ nguyên các mốc commit Backup hiện có (`Backup 01` đến `Backup 20`...).
 2. **Không chạy lệnh phá hủy dữ liệu:**
    - Nghiêm cấm chạy các lệnh xóa file diện rộng (`rm -rf`, `Remove-Item -Recurse -Force`, `git clean -fd`) khi chưa có lệnh rõ ràng từ người dùng.
@@ -107,3 +108,46 @@
    - Khi một bản sửa thất bại: Lưu lại giải pháp đã thử cùng lý do thất bại để cảnh báo các lần sửa sau.
 5. **Đồng bộ hóa kiến trúc:**
    - Khi một thay đổi kiến trúc hoặc luồng render/state đã được kiểm chứng và xác nhận thành công, AI có trách nhiệm cập nhật ngay vào [PROJECT_SPEC.md](docs/development/PROJECT_SPEC.md) để đảm bảo tài liệu luôn phản ánh đúng hệ thống thực tế.
+
+---
+
+## 8. Git safety trước mỗi phiên bản
+
+- Bắt đầu bằng Git status, branch, HEAD, upstream và fetch/push remote; kiểm tra staged, unstaged, untracked và tracked-but-ignored files.
+- Trước phiên bản mới, xác minh đồng bộ với remote và ancestry; không tự đổi remote, tạo lại repository hoặc sửa lịch sử.
+- Không force-push, merge unrelated histories, `reset --hard`, `git clean`, hoặc stage hàng loạt thiếu kiểm soát.
+- Chỉ stage danh sách đường dẫn đã được duyệt; kiểm tra staged diff trước commit. Commit và push phải được người dùng cho phép.
+- Chỉ push branch được duyệt; không push `--all`, `--mirror`, toàn bộ refs hoặc tags. Safety refs và history local cũ chỉ giữ local.
+
+## 9. Bảo toàn dữ liệu và rollback
+
+- Không tự xóa file người dùng, build cache hoặc backup; không di chuyển dự án, tạo worktree/clone hay bản sao lớn nếu chưa được cho phép.
+- Trước thay đổi quan trọng: backup phù hợp phạm vi, lưu branch/HEAD/refs/index/status và inventory SHA-256; xác minh khả năng phục hồi trước thao tác.
+- Git ref chỉ bảo toàn commit; dữ liệu chưa commit cần backup riêng. Có kế hoạch rollback, không tự rollback khi chưa có sự cố hoặc yêu cầu.
+- Thông tin riêng của máy, đường dẫn backup, tên tài khoản hệ điều hành và biên bản AI chỉ lưu trong tài liệu local đã ignore, thông thường `docs/chat/`.
+
+## 10. Bảo mật trước commit và release
+
+- Không đưa private signing key, passphrase, credentials, token, password, private certificate hoặc dữ liệu cá nhân vào Git, source ZIP hay release assets.
+- Không đọc/hiển thị nội dung private key khi không cần; không đưa passphrase vào chat, log, file hoặc command line.
+- Quét secret theo đường dẫn lẫn nội dung trước commit/phát hành; không in giá trị secret. Nếu phát hiện secret trong history, dừng và báo cáo, không tự sửa history.
+- Public verification key trong cấu hình được phép công khai; không nhầm với private key và không tự đổi key.
+- Ignore không tự untrack file. Báo cáo chính xác tracked-but-ignored paths để duyệt xử lý; không xóa file vật lý.
+
+## 11. Build và release
+
+- Kiểm tra đồng bộ version, dependency lockfiles, source inventory và manifest; chạy kiểm thử phù hợp trước release.
+- Chỉ tái sử dụng binary khi có bằng chứng build inputs không đổi và artifact/hash phù hợp; giữ candidate gốc để đối chiếu.
+- Không rebuild chỉ vì thay đổi Git metadata hoặc tài liệu không tham gia build. Kiểm tra build scripts/includes/resources để xác định phạm vi; nếu không chứng minh được, dừng và báo cáo.
+- Không ký lại nếu binary và chữ ký hiện tại còn hợp lệ; kiểm tra updater signature và SHA-256, không đổi signing key khi chưa có yêu cầu.
+- Phân biệt Git source, local/cache/report và GitHub Release assets. Source archive cần đầy đủ source installer, gồm `payload.rs`, nhưng loại payload ZIP sinh tự động.
+- Manifest hash byte chính xác; tuân thủ `.gitattributes`, không renormalize build inputs tùy tiện. Source/docs thay đổi cần manifest/source ZIP/checksum mới trong thư mục preparation riêng, không ghi đè candidate đã nghiệm thu.
+- Bắt buộc Final Git Audit và duyệt danh sách stage. Người dùng duyệt trước publish; tên candidate hoặc artifact verification không thay thế nghiệm thu runtime.
+- Quy trình chuẩn từ phiên bản tiếp theo nằm trong `docs/RELEASE_WORKFLOW.md`; xử lý unrelated histories ở v1.0.2 là thao tác chuẩn hóa một lần.
+
+## 12. Kỷ luật bàn giao
+
+- Liệt kê file sửa, file mới, file loại trừ, tests PASS/FAIL/SKIP, rủi ro và blocker.
+- Phân biệt kiểm tra source/artifact với Windows install/UAC/uninstall/OTA runtime; không tuyên bố chạy test chưa thực hiện.
+- Không tự chuyển giai đoạn, stage, commit, push, tag hoặc publish ngoài phạm vi được duyệt. Kết thúc preparation bằng Git status và báo cáo reviewable.
+- Tài liệu public phải portable: dùng đường dẫn tương đối/biến môi trường, không hardcode tài khoản hoặc vị trí backup cá nhân.

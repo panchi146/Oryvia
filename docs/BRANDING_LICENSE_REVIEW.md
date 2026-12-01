@@ -144,3 +144,15 @@ Verification rerun:
 - `cargo test --locked --offline --manifest-path installer-app/src-tauri/Cargo.toml`: 10 PASS, 0 FAIL
 - `node --test tests/*.test.mjs`: 12 PASS, 0 FAIL
 Status remains: Implemented / source & test verified; pending user Windows E2E verification (NOT Verified Fixed).
+
+## 2026-11-30 follow-up — Corresponding source packaging
+
+The earlier statements that `scripts/release.ps1` does not create a
+corresponding-source archive describe the historical audit state and are
+retained above. Current source inspection confirms that the script now creates
+`oryvia-$Version-source.zip`. Phase 1 review preparation also excludes `scratch/`
+from both that script and `scripts/package-source-audit.ps1`; isolated fixtures
+verify the production file enumerators retain required source/legal files and
+exclude development/build material. No release script or release build was run
+for this follow-up. Source-to-binary pairing for a future distribution still
+requires verification of that exact build; version remains 1.0.1.

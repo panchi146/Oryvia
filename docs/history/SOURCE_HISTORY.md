@@ -4,7 +4,7 @@
 > **Mục đích tài liệu:** Báo cáo chi tiết nguồn gốc mã nguồn, đối chiếu tính năng và kiểm toán kỹ thuật dành cho ChatGPT / AI Assistant để làm căn cứ tái khởi động dự án **Oryvia** từ nền tảng Nectar sạch, ổn định và đầy đủ tính năng tùy biến nhất.
 > **Ngày đóng gói:** 07/11/2026  
 > **Người thực hiện:** Antigravity (Google DeepMind)  
-> **File lưu trữ xuất ra:** `C:\Users\phamv\Desktop\Nectar-Custom-Source-For-ChatGPT.zip`
+> **File lưu trữ xuất ra:** `Nectar-Custom-Source-For-ChatGPT.zip`
 
 ---
 
@@ -13,7 +13,7 @@
 - **Phiên bản được chọn:** `Nectar Backup 25 (Stable Control Center & Settings Improvements)`
 - **Mã commit Git:** `4b937bc569a71952b263bca0d5e22c25ea76bd66` (nhánh `backup-25`)
 - **Thời gian commit:** `2026-11-02 23:45:16 +07:00`
-- **Tình trạng file gốc:** Khớp 100% cấu trúc và nội dung 228 file mã nguồn với file lưu trữ gốc `C:\Users\phamv\Nectar-Source-Backup-25.zip` (được tạo ngày 02/11/2026 lúc 23:45:43, chỉ 27 giây sau commit).
+- **Tình trạng file gốc:** Khớp 100% cấu trúc và nội dung 228 file mã nguồn với file lưu trữ gốc `Nectar-Source-Backup-25.zip` (được tạo ngày 02/11/2026 lúc 23:45:43, chỉ 27 giây sau commit).
 - **Lý do lựa chọn:**
   1. Đây là mốc commit Backup hoàn thiện, ổn định nhất được xác thực chính thức trong toàn bộ chuỗi phát triển Nectar Custom (từ `Backup 01` đến `Backup 25`).
   2. Chứa trọn vẹn và ổn định tất cả các chức năng người dùng yêu cầu: Control Center (12 nút), Dynamic Island (co giãn mượt mà, không đường nối), Animation (Zero-render Visualizer, Ambient Glow GPU), Click-through hoàn chỉnh (chống kẹt chuột trên Task Manager), và hệ thống đa ngôn ngữ song ngữ Tiếng Việt / Tiếng Anh.
@@ -25,7 +25,7 @@
 
 Người dùng đặc biệt yêu cầu kiểm tra bản `Nectar-Source-Backup-24.zip`. Kết quả rà soát toàn bộ hệ thống lưu trữ (ổ C:, D:, F:, Desktop, Downloads, Documents, Recycle Bin) cho thấy:
 - **Không tồn tại file nén vật lý có tên chính xác `Nectar-Source-Backup-24.zip`** trên máy tính.
-- **Tuy nhiên, trong Git repository (`c:\Users\phamv\Nectar`), tồn tại nhánh `backup-24`** tại commit `1c964c4974a9396e16ebbc02553ed16940a7305a` ("Backup 24 - Stable Music Memory & Windows Interaction"), commit ngày `02/11/2026 21:48:01`.
+- **Tuy nhiên, trong Git repository (`<local-nectar-repository>`), tồn tại nhánh `backup-24`** tại commit `1c964c4974a9396e16ebbc02553ed16940a7305a` ("Backup 24 - Stable Music Memory & Windows Interaction"), commit ngày `02/11/2026 21:48:01`.
 - **Mối quan hệ giữa Backup 24 và Backup 25:**
   - Backup 25 được commit sau Backup 24 đúng **1 giờ 57 phút** trong cùng buổi tối ngày 02/11/2026.
   - Backup 25 chỉ thực hiện đúng **8 file tinh chỉnh** kế thừa trực tiếp từ Backup 24 mà không xóa bỏ hay thay đổi cấu trúc cốt lõi nào:

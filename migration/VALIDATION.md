@@ -36,7 +36,7 @@ Live Registry mutation, native visual E2E, NSIS marker write-failure in a real i
 
 Updater endpoint remains [] and public key remains empty. Background checks exit without networking/loading; manual checks report unconfigured in English/Vietnamese. No key, PAT or private-repository endpoint was created. The release guard remains and release.ps1 was not run.
 
-## Follow-up validation — Custom retry, 2026-11-08, F:\Oryvia-Source
+## Follow-up validation — Custom retry, 2026-11-08, project root
 
 Status: Fix Implemented / fixture validation only; NOT Verified Fixed. Historical commands/results above refer to the earlier audit. Current checks:
 
@@ -60,7 +60,7 @@ Code review removed the unused in-process saved-rectangle branch from the fallba
 Reproduce package verification (creates a new ZIP; no release/build script):
 
 ```powershell
-powershell -NoProfile -File scripts/package-source-audit.ps1 -OutputDirectory F:\ -BaselineManifest F:\Oryvia-Before-Custom-Uninstall-Retry-20261108-011834.zip.manifest.json
+powershell -NoProfile -File scripts/package-source-audit.ps1 -OutputDirectory build-output/source-audit -BaselineManifest <local-baseline-manifest.json>
 ```
 
 The script enforces protected-file hashes, regenerates SOURCE_MANIFEST.sha256, excludes build/dependency/payload/key/archive files and verifies every ZIP entry against source SHA-256 plus every manifest entry. The adjacent .verification.json contains exact counts/hashes and .sha256 identifies the ZIP. The manifest omits itself. Historical inventories/patches are not rewritten to pretend they describe this follow-up.

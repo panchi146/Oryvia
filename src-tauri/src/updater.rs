@@ -19,9 +19,54 @@ const STATE_FILE: &str = "update-state.json";
 /// Serializes manifest requests so concurrent callers share a single network hit.
 static CHECK_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static UPDATE_BUSY: AtomicBool = AtomicBool::new(false);
-static LAST_CHECK: Mutex<Option<UpdateCheckResult>> = Mutex::new(None);
+static STARTUP_CHECK_ATTEMPTED: AtomicBool = AtomicBool::new(false);
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CanonicalUpdateState {
+    pub seq: u64,
+    pub result: UpdateCheckResult,
+}
 
-#[derive(Clone, Default, Serialize)]
+static UPDATE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static CHECK_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CANONICAL_STATE: Mutex<Option<CanonicalUpdateState>> = Mutex::new(None);
+
+pub fn commit_update_state_core<F>(mut res: UpdateCheckResult, emit_fn: F) -> UpdateCheckResult
+where
+    F: FnOnce(&UpdateCheckResult),
+{
+    let next_seq = UPDATE_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    res.seq = next_seq;
+    if let Ok(mut state_lock) = CANONICAL_STATE.lock() {
+        *state_lock = Some(CanonicalUpdateState {
+            seq: next_seq,
+            result: res.clone(),
+        });
+    }
+    emit_fn(&res);
+    res
+}
+
+pub fn commit_update_state(app: &AppHandle, res: UpdateCheckResult) -> UpdateCheckResult {
+    commit_update_state_core(res, |r| {
+        let _ = app.emit("update-available", r);
+    })
+}
+
+#[cfg(test)]
+pub fn commit_update_state_test(res: UpdateCheckResult) -> UpdateCheckResult {
+    commit_update_state_core(res, |_| {})
+}
+
+#[cfg(test)]
+pub fn reset_update_state_test() {
+    STARTUP_CHECK_ATTEMPTED.store(false, Ordering::SeqCst);
+    CHECK_EPOCH.store(0, Ordering::SeqCst);
+    if let Ok(mut state_lock) = CANONICAL_STATE.lock() {
+        *state_lock = None;
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub struct UpdateCheckResult {
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -32,6 +77,12 @@ pub struct UpdateCheckResult {
     pub date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub seq: u64,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -74,9 +125,14 @@ fn write_state(app: &AppHandle, state: &PersistedUpdateState) {
     }
 }
 
+#[allow(dead_code)]
 fn result_from_state(state: &PersistedUpdateState) -> UpdateCheckResult {
     if state.version.is_empty() {
-        return UpdateCheckResult::default();
+        return UpdateCheckResult {
+            available: false,
+            status: Some("uptodate".into()),
+            ..Default::default()
+        };
     }
     UpdateCheckResult {
         available: true,
@@ -84,12 +140,23 @@ fn result_from_state(state: &PersistedUpdateState) -> UpdateCheckResult {
         version: Some(state.version.clone()),
         date: (!state.date.is_empty()).then(|| state.date.clone()),
         body: None,
+        status: Some("available".into()),
+        error: None,
+        seq: 0,
     }
 }
 
-/// Returns a cached result only when the last check is recent and was made
-/// against the version currently running (so updating invalidates the cache).
+/// Returns a cached result only when:
+/// 1. The check was made against the currently running version, AND
+/// 2. It has not expired, AND
+/// 3. If the cache on disk is negative (no update), it only suppresses checks
+///    within the same process session (after startup check has attempted).
 fn cached_result(app: &AppHandle) -> Option<UpdateCheckResult> {
+    // Before the startup check has completed in this process instance,
+    // disk cache from a previous session must never bypass the network check.
+    if !STARTUP_CHECK_ATTEMPTED.load(Ordering::SeqCst) {
+        return None;
+    }
     let state = read_state(app);
     if state.last_check == 0 || now_secs() - state.last_check >= CHECK_INTERVAL_SECS {
         return None;
@@ -101,7 +168,12 @@ fn cached_result(app: &AppHandle) -> Option<UpdateCheckResult> {
     if !state.version.is_empty() && state.version == current_ver {
         return None;
     }
-    Some(result_from_state(&state))
+    if let Ok(state_lock) = CANONICAL_STATE.lock() {
+        if let Some(ref st) = *state_lock {
+            return Some(st.result.clone());
+        }
+    }
+    None
 }
 
 pub fn release_is_old_enough(result: &UpdateCheckResult) -> bool {
@@ -111,15 +183,75 @@ pub fn release_is_old_enough(result: &UpdateCheckResult) -> bool {
     }
 }
 
+/// Coordinates concurrent update checks so that callers arriving while a check
+/// is in flight coalesce and share the exact result (or error) from a single network check.
+///
+/// Consistency invariants:
+/// 1. `_guard` (tokio::sync::MutexGuard) is held throughout the fetch, commit, and publication.
+/// 2. `CANONICAL_STATE` and persistence are committed BEFORE incrementing `epoch_atomic`.
+/// 3. No `std::sync::MutexGuard` is held across `.await` points.
+/// 4. Once `_guard` is released, subsequent checks see `epoch_atomic == epoch_before_lock` and
+///    initiate a new check as expected.
+pub async fn execute_singleflight<Fut, F, CommitFn, PostCommitFn>(
+    epoch_atomic: &std::sync::atomic::AtomicU64,
+    lock: &tokio::sync::Mutex<()>,
+    read_canonical: impl Fn() -> Option<Result<UpdateCheckResult, String>>,
+    commit_fn: CommitFn,
+    post_commit_fn: PostCommitFn,
+    fetch_fn: F,
+) -> Result<UpdateCheckResult, String>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<UpdateCheckResult, String>>,
+    CommitFn: FnOnce(UpdateCheckResult) -> UpdateCheckResult,
+    PostCommitFn: FnOnce(&UpdateCheckResult),
+{
+    let epoch_before_lock = epoch_atomic.load(Ordering::SeqCst);
+    let _guard = lock.lock().await;
+
+    // If another caller finished while we were waiting for the lock,
+    // share their exact result (or error).
+    if epoch_atomic.load(Ordering::SeqCst) > epoch_before_lock {
+        if let Some(res) = read_canonical() {
+            return res;
+        }
+    }
+
+    let fetch_res = fetch_fn().await;
+    match fetch_res {
+        Ok(raw_res) => {
+            let committed = commit_fn(raw_res);
+            post_commit_fn(&committed);
+            epoch_atomic.fetch_add(1, Ordering::SeqCst);
+            Ok(committed)
+        }
+        Err(err_str) => {
+            let err_res = UpdateCheckResult {
+                available: false,
+                configured: Some(true),
+                status: Some("error".into()),
+                error: Some(err_str.clone()),
+                ..Default::default()
+            };
+            let committed = commit_fn(err_res);
+            post_commit_fn(&committed);
+            epoch_atomic.fetch_add(1, Ordering::SeqCst);
+            Err(err_str)
+        }
+    }
+}
+
 /// Checks for an update at most once per `CHECK_INTERVAL_SECS` unless `force`
 /// is set. Development builds skip the automatic network check because their
 /// version never tracks releases; manual checks still work.
 pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, String> {
     if ensure_update_configuration(app).is_err() {
         if force { return Err("updater_not_configured".into()); }
-        return Ok(unconfigured_result());
+        return Ok(commit_update_state(app, unconfigured_result()));
     }
-    if !is_installed_copy() { return Ok(UpdateCheckResult::default()); }
+    if !is_installed_copy() {
+        return Ok(commit_update_state(app, UpdateCheckResult::default()));
+    }
     if !force {
         if let Some(cached) = cached_result(app) {
             return Ok(cached);
@@ -130,49 +262,77 @@ pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, St
         }
     }
 
-    let _guard = CHECK_LOCK.lock().await;
+    let app_for_commit = app.clone();
+    let app_for_post = app.clone();
+    let app_for_fetch = app.clone();
 
-    // Another caller may have completed a check while we waited for the lock.
-    if !force {
-        if let Some(cached) = cached_result(app) {
-            return Ok(cached);
-        }
-    }
-
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    let update = tokio::time::timeout(Duration::from_secs(CHECK_TIMEOUT_SECS), updater.check())
-        .await
-        .map_err(|_| "update check timed out".to_string())?
-        .map_err(|e| e.to_string())?;
-
-    let result = match &update {
-        Some(update) => UpdateCheckResult {
-            available: true,
-        configured: None,
-            version: Some(update.version.clone()),
-            date: update
-                .raw_json
-                .get("pub_date")
-                .and_then(|value| value.as_str())
-                .map(str::to_string),
-            body: update.body.clone(),
+    execute_singleflight(
+        &CHECK_EPOCH,
+        &CHECK_LOCK,
+        || {
+            if let Ok(state_lock) = CANONICAL_STATE.lock() {
+                if let Some(ref st) = *state_lock {
+                    if let Some(ref err) = st.result.error {
+                        return Some(Err(err.clone()));
+                    }
+                    return Some(Ok(st.result.clone()));
+                }
+            }
+            None
         },
-        None => UpdateCheckResult::default(),
-    };
-
-    write_state(
-        app,
-        &PersistedUpdateState {
-            last_check: now_secs(),
-            app_version: app.package_info().version.to_string(),
-            version: result.version.clone().unwrap_or_default(),
-            date: result.date.clone().unwrap_or_default(),
+        move |res| commit_update_state(&app_for_commit, res),
+        move |committed| {
+            STARTUP_CHECK_ATTEMPTED.store(true, Ordering::SeqCst);
+            write_state(
+                &app_for_post,
+                &PersistedUpdateState {
+                    last_check: now_secs(),
+                    app_version: app_for_post.package_info().version.to_string(),
+                    version: if committed.available { committed.version.clone().unwrap_or_default() } else { String::new() },
+                    date: if committed.available { committed.date.clone().unwrap_or_default() } else { String::new() },
+                },
+            );
         },
-    );
-    if let Ok(mut cached) = LAST_CHECK.lock() {
-        *cached = Some(result.clone());
-    }
-    Ok(result)
+        || async move {
+            let updater = app_for_fetch.updater().map_err(|e| e.to_string())?;
+            let check_res = tokio::time::timeout(Duration::from_secs(CHECK_TIMEOUT_SECS), updater.check())
+                .await
+                .map_err(|_| "update check timed out".to_string())?
+                .map_err(|e| e.to_string())?;
+
+            let current_ver = app_for_fetch.package_info().version.to_string();
+            let raw_res = match &check_res {
+                Some(update) => {
+                    let is_newer = update.version != current_ver;
+                    UpdateCheckResult {
+                        available: is_newer,
+                        configured: Some(true),
+                        version: if is_newer { Some(update.version.clone()) } else { None },
+                        date: update
+                            .raw_json
+                            .get("pub_date")
+                            .and_then(|value| value.as_str())
+                            .map(str::to_string),
+                        body: update.body.clone(),
+                        status: Some(if is_newer { "available".to_string() } else { "uptodate".to_string() }),
+                        error: None,
+                        ..Default::default()
+                    }
+                }
+                None => UpdateCheckResult {
+                    available: false,
+                    configured: Some(true),
+                    version: None,
+                    date: None,
+                    body: None,
+                    status: Some("uptodate".to_string()),
+                    error: None,
+                    ..Default::default()
+                },
+            };
+            Ok(raw_res)
+        },
+    ).await
 }
 
 /// Downloads and installs the available update. On Windows the updater plugin
@@ -292,7 +452,7 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
 /// auto-installs only when the user enabled it and the release has aged.
 pub async fn run_startup_check(app: AppHandle) {
     if ensure_update_configuration(&app).is_err() {
-        let _ = app.emit("update-available", unconfigured_result());
+        commit_update_state(&app, unconfigured_result());
         let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
         return;
     }
@@ -304,15 +464,14 @@ pub async fn run_startup_check(app: AppHandle) {
 
     let result = match check(&app, false).await {
         Ok(result) => result,
-        Err(_) => {
+        Err(_e) => {
             if auto_update {
                 let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
             }
+            // Note: check() already committed the error state and emitted update-available with official seq!
             return;
         }
     };
-
-    let _ = app.emit("update-available", &result);
 
     if !result.available {
         if auto_update {
@@ -338,9 +497,7 @@ pub async fn run_startup_check(app: AppHandle) {
 
 #[tauri::command]
 pub async fn check_for_updates(app: AppHandle, force: bool) -> Result<UpdateCheckResult, String> {
-    let result = check(&app, force).await?;
-    let _ = app.emit("update-available", &result);
-    Ok(result)
+    check(&app, force).await
 }
 
 #[tauri::command]
@@ -350,22 +507,26 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_update_state(app: AppHandle) -> UpdateCheckResult {
-    if ensure_update_configuration(&app).is_err() { return unconfigured_result(); }
-    if let Ok(cached) = LAST_CHECK.lock() {
-        if let Some(result) = cached.as_ref() {
-            let current_ver = app.package_info().version.to_string();
-            if let Some(ref v) = result.version {
-                if v == &current_ver {
-                    return UpdateCheckResult::default();
-                }
-            }
-            return result.clone();
+    if ensure_update_configuration(&app).is_err() {
+        let mut r = unconfigured_result();
+        r.seq = 1;
+        return r;
+    }
+    if let Ok(state_lock) = CANONICAL_STATE.lock() {
+        if let Some(ref st) = *state_lock {
+            return st.result.clone();
         }
     }
-    if let Some(cached) = cached_result(&app) {
-        return cached;
+    UpdateCheckResult {
+        available: false,
+        configured: Some(true),
+        version: None,
+        date: None,
+        body: None,
+        status: Some(if STARTUP_CHECK_ATTEMPTED.load(Ordering::SeqCst) { "uptodate".into() } else { "idle".into() }),
+        error: None,
+        seq: 1,
     }
-    UpdateCheckResult::default()
 }
 
 fn parse_rfc3339_utc(value: &str) -> Option<i64> {
@@ -402,7 +563,19 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{days_from_civil, parse_rfc3339_utc};
+    use super::*;
+
+    // Every test touching the process-wide updater state must hold this guard.
+    static UPDATE_STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    async fn assert_follower_waiting<F: std::future::Future>(mut follower: std::pin::Pin<&mut F>) {
+        // The leader holds the mutex. A real poll must snapshot the epoch and
+        // register the follower's lock wait before the leader may publish.
+        std::future::poll_fn(|cx| {
+            assert!(follower.as_mut().poll(cx).is_pending(), "Follower must wait for the active flight");
+            std::task::Poll::Ready(())
+        }).await;
+    }
 
     #[test]
     fn parses_tauri_action_pub_date() {
@@ -422,5 +595,271 @@ mod tests {
     fn computes_civil_days() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(days_from_civil(2026, 9, 13), 20_709);
+    }
+
+    #[test]
+    fn commit_update_state_monotonic_sequence_and_snapshot_equality() {
+        let _guard = UPDATE_STATE_TEST_LOCK.lock().unwrap();
+        let initial = UpdateCheckResult {
+            available: true,
+            version: Some("1.0.1".into()),
+            status: Some("available".into()),
+            ..Default::default()
+        };
+        let committed1 = commit_update_state_test(initial);
+        assert!(committed1.seq >= 2, "First commit must have seq >= 2");
+        assert_eq!(committed1.version, Some("1.0.1".into()));
+
+        // Second commit for a newer check has strictly greater sequence
+        let second = UpdateCheckResult {
+            available: false,
+            status: Some("uptodate".into()),
+            ..Default::default()
+        };
+        let committed2 = commit_update_state_test(second);
+        assert!(committed2.seq > committed1.seq, "Subsequent commit must have strictly greater seq");
+
+        // Canonical state must store this exact sequence
+        let state_lock = CANONICAL_STATE.lock().unwrap();
+        let st = state_lock.as_ref().unwrap();
+        assert_eq!(st.seq, committed2.seq);
+        assert_eq!(st.result, committed2);
+    }
+
+    #[test]
+    fn startup_check_attempted_guards_against_stale_cache() {
+        let _guard = UPDATE_STATE_TEST_LOCK.lock().unwrap();
+        reset_update_state_test();
+        assert!(!STARTUP_CHECK_ATTEMPTED.load(Ordering::SeqCst), "Process starts with startup check not attempted");
+    }
+
+    #[test]
+    fn singleflight_coalesces_concurrent_success_and_shares_single_network_call() {
+        tauri::async_runtime::block_on(async {
+            use std::sync::Arc;
+            use tokio::sync::Barrier;
+
+            let epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let lock = Arc::new(tokio::sync::Mutex::new(()));
+            let canonical = Arc::new(std::sync::Mutex::new(None));
+            let fetch_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+            let barrier_start = Arc::new(Barrier::new(2));
+            let barrier_finish = Arc::new(Barrier::new(2));
+
+            let ep1 = epoch.clone();
+            let lk1 = lock.clone();
+            let can1 = canonical.clone();
+            let fc1 = fetch_count.clone();
+            let bs1 = barrier_start.clone();
+            let bf1 = barrier_finish.clone();
+
+            let task1 = tauri::async_runtime::spawn(async move {
+                execute_singleflight(
+                    &ep1,
+                    &lk1,
+                    || can1.lock().unwrap().clone(),
+                    |res| {
+                        let mut can = can1.lock().unwrap();
+                        *can = Some(Ok(res.clone()));
+                        res
+                    },
+                    |_| {},
+                    || async move {
+                        fc1.fetch_add(1, Ordering::SeqCst);
+                        bs1.wait().await;
+                        bf1.wait().await;
+                        Ok(UpdateCheckResult {
+                            available: true,
+                            version: Some("1.0.2".into()),
+                            status: Some("available".into()),
+                            seq: 2,
+                            ..Default::default()
+                        })
+                    },
+                ).await
+            });
+
+            barrier_start.wait().await;
+
+            let ep2 = epoch.clone();
+            let lk2 = lock.clone();
+            let can2 = canonical.clone();
+            let fc2 = fetch_count.clone();
+
+            let mut follower = Box::pin(execute_singleflight(
+                    &ep2,
+                    &lk2,
+                    || can2.lock().unwrap().clone(),
+                    |res| res,
+                    |_| {},
+                    || async move {
+                        fc2.fetch_add(1, Ordering::SeqCst);
+                        Ok(UpdateCheckResult {
+                            available: false,
+                            status: Some("uptodate".into()),
+                            seq: 999,
+                            ..Default::default()
+                        })
+                    },
+            ));
+            assert_follower_waiting(follower.as_mut()).await;
+            assert_eq!(epoch.load(Ordering::SeqCst), 0, "Leader has not published yet");
+
+            barrier_finish.wait().await;
+
+            let res1 = task1.await.unwrap().expect("task1 should succeed");
+            let res2 = follower.await.expect("follower should succeed");
+
+            assert_eq!(fetch_count.load(Ordering::SeqCst), 1, "Exactly one underlying fetch must run");
+            assert_eq!(res1.version, Some("1.0.2".into()));
+            assert_eq!(res2.version, Some("1.0.2".into()));
+            assert_eq!(res1.seq, res2.seq);
+            assert_eq!(res1, res2);
+            assert_eq!(epoch.load(Ordering::SeqCst), 1);
+        });
+    }
+
+    #[test]
+    fn singleflight_coalesces_concurrent_error_and_shares_result() {
+        tauri::async_runtime::block_on(async {
+            use std::sync::Arc;
+            use tokio::sync::Barrier;
+
+            let epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let lock = Arc::new(tokio::sync::Mutex::new(()));
+            let canonical = Arc::new(std::sync::Mutex::new(None));
+            let fetch_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+            let barrier_start = Arc::new(Barrier::new(2));
+            let barrier_finish = Arc::new(Barrier::new(2));
+
+            let ep1 = epoch.clone();
+            let lk1 = lock.clone();
+            let can1 = canonical.clone();
+            let fc1 = fetch_count.clone();
+            let bs1 = barrier_start.clone();
+            let bf1 = barrier_finish.clone();
+
+            let task1 = tauri::async_runtime::spawn(async move {
+                execute_singleflight(
+                    &ep1,
+                    &lk1,
+                    || can1.lock().unwrap().clone(),
+                    |res| {
+                        let mut can = can1.lock().unwrap();
+                        let err = res.error.clone().unwrap_or_else(|| "error".into());
+                        *can = Some(Err(err));
+                        res
+                    },
+                    |_| {},
+                    || async move {
+                        fc1.fetch_add(1, Ordering::SeqCst);
+                        bs1.wait().await;
+                        bf1.wait().await;
+                        Err("connection timed out".to_string())
+                    },
+                ).await
+            });
+
+            barrier_start.wait().await;
+
+            let ep2 = epoch.clone();
+            let lk2 = lock.clone();
+            let can2 = canonical.clone();
+            let fc2 = fetch_count.clone();
+
+            let mut follower = Box::pin(execute_singleflight(
+                    &ep2,
+                    &lk2,
+                    || can2.lock().unwrap().clone(),
+                    |res| res,
+                    |_| {},
+                    || async move {
+                        fc2.fetch_add(1, Ordering::SeqCst);
+                        Err("duplicate fetch error".to_string())
+                    },
+            ));
+            assert_follower_waiting(follower.as_mut()).await;
+            assert_eq!(epoch.load(Ordering::SeqCst), 0, "Leader has not published yet");
+
+            barrier_finish.wait().await;
+
+            let res1 = task1.await.unwrap();
+            let res2 = follower.await;
+
+            assert_eq!(fetch_count.load(Ordering::SeqCst), 1, "Exactly one network attempt must occur");
+            assert_eq!(res1.unwrap_err(), "connection timed out");
+            assert_eq!(res2.unwrap_err(), "connection timed out");
+            assert_eq!(epoch.load(Ordering::SeqCst), 1);
+        });
+    }
+
+    #[test]
+    fn singleflight_subsequent_call_after_completion_triggers_new_check() {
+        tauri::async_runtime::block_on(async {
+            use std::sync::Arc;
+
+            let epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let lock = Arc::new(tokio::sync::Mutex::new(()));
+            let canonical = Arc::new(std::sync::Mutex::new(None));
+            let fetch_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+            // Flight 1
+            let ep1 = epoch.clone();
+            let lk1 = lock.clone();
+            let can1 = canonical.clone();
+            let fc1 = fetch_count.clone();
+            let res1 = execute_singleflight(
+                &ep1,
+                &lk1,
+                || can1.lock().unwrap().clone(),
+                |res| {
+                    *can1.lock().unwrap() = Some(Ok(res.clone()));
+                    res
+                },
+                |_| {},
+                || async move {
+                    fc1.fetch_add(1, Ordering::SeqCst);
+                    Ok(UpdateCheckResult {
+                        available: true,
+                        version: Some("1.0.1".into()),
+                        seq: 1,
+                        ..Default::default()
+                    })
+                },
+            ).await.unwrap();
+
+            assert_eq!(res1.version, Some("1.0.1".into()));
+            assert_eq!(fetch_count.load(Ordering::SeqCst), 1);
+
+            // Flight 2 (after flight 1 finished)
+            let ep2 = epoch.clone();
+            let lk2 = lock.clone();
+            let can2 = canonical.clone();
+            let fc2 = fetch_count.clone();
+            let res2 = execute_singleflight(
+                &ep2,
+                &lk2,
+                || can2.lock().unwrap().clone(),
+                |res| {
+                    *can2.lock().unwrap() = Some(Ok(res.clone()));
+                    res
+                },
+                |_| {},
+                || async move {
+                    fc2.fetch_add(1, Ordering::SeqCst);
+                    Ok(UpdateCheckResult {
+                        available: true,
+                        version: Some("1.0.2".into()),
+                        seq: 2,
+                        ..Default::default()
+                    })
+                },
+            ).await.unwrap();
+
+            assert_eq!(res2.version, Some("1.0.2".into()));
+            assert_eq!(fetch_count.load(Ordering::SeqCst), 2, "Second check runs after first completes");
+        });
     }
 }

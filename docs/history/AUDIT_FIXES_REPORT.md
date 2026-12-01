@@ -96,7 +96,7 @@ The actual Custom command now calls a small injectable `uninstall_with` pipeline
 
 ### Delivery and preservation
 
-Current workspace is F:\Oryvia-Source; it contains Main, installer-app, installer, scripts and tests, but has no .git directory. Read-only `git status --short` returned not-a-repository; no Git mutation was attempted. Pre-edit source snapshot: F:\Oryvia-Before-Custom-Uninstall-Retry-20261108-011834.zip with adjacent per-file baseline manifest; no prior backup overwritten.
+Current workspace is <project-root>; it contains Main, installer-app, installer, scripts and tests, but has no .git directory. Read-only `git status --short` returned not-a-repository; no Git mutation was attempted. Pre-edit source snapshot: <local-backup>/Oryvia-Before-Custom-Uninstall-Retry-20261108-011834.zip with adjacent per-file baseline manifest; no prior backup overwritten.
 
 `migration/custom-uninstall-retry-review.json` records SHA-256 equality of protected current files against that pre-edit snapshot. `scripts/package-source-audit.ps1` builds a create-new source ZIP, excludes dependencies/builds/generated payloads/archives/key files, generates SOURCE_MANIFEST.sha256, then reopens and hashes EVERY ZIP entry and validates the complete manifest. Adjacent .sha256 and .verification.json report exact package hashes/counts. SOURCE_MANIFEST excludes its own hash to avoid self-reference. Historical migration inventories remain historical.
 

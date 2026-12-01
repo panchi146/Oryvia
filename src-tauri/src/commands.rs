@@ -575,7 +575,7 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
     }
 
     if app_name == "nectar-settings" {
-        open_settings_window(app);
+        open_settings_window(app, None);
         return;
     }
 
@@ -2301,9 +2301,49 @@ fn bring_window_to_front(app: &AppHandle, label: &str) {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SettingsNavPayload {
+    pub seq: u64,
+    pub tab: String,
+}
+
+static NAV_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static PENDING_SETTINGS_TAB: std::sync::Mutex<Option<SettingsNavPayload>> = std::sync::Mutex::new(None);
+
 #[tauri::command]
-pub fn open_settings_window(app: AppHandle) {
-    bring_window_to_front(&app, "settings");
+pub fn get_pending_settings_tab() -> Option<SettingsNavPayload> {
+    if let Ok(mut pending) = PENDING_SETTINGS_TAB.lock() {
+        pending.take()
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+pub fn set_pending_settings_tab_for_test(payload: Option<SettingsNavPayload>) {
+    if let Ok(mut pending) = PENDING_SETTINGS_TAB.lock() {
+        *pending = payload;
+    }
+}
+
+#[cfg(test)]
+pub fn next_nav_seq_for_test() -> u64 {
+    NAV_SEQ.fetch_add(1, Ordering::SeqCst)
+}
+
+#[tauri::command]
+pub fn open_settings_window(app: AppHandle, tab: Option<String>) {
+    if let Some(t) = tab {
+        let seq = NAV_SEQ.fetch_add(1, Ordering::SeqCst);
+        let payload = SettingsNavPayload { seq, tab: t };
+        if let Ok(mut pending) = PENDING_SETTINGS_TAB.lock() {
+            *pending = Some(payload.clone());
+        }
+        bring_window_to_front(&app, "settings");
+        let _ = app.emit("settings-navigate", &payload);
+    } else {
+        bring_window_to_front(&app, "settings");
+    }
 }
 
 #[tauri::command]
@@ -4405,6 +4445,20 @@ pub fn setup_settings_watcher(app: AppHandle) {
 #[cfg(test)]
 mod pwa_icon_tests {
     use super::*;
+
+    #[test]
+    fn settings_navigation_payload_monotonic_sequence() {
+        let seq1 = next_nav_seq_for_test();
+        let seq2 = next_nav_seq_for_test();
+        assert!(seq2 > seq1, "Sequence must strictly increase");
+
+        set_pending_settings_tab_for_test(Some(SettingsNavPayload { seq: seq1, tab: "about".into() }));
+        let consumed = get_pending_settings_tab();
+        assert_eq!(consumed, Some(SettingsNavPayload { seq: seq1, tab: "about".into() }));
+
+        let empty = get_pending_settings_tab();
+        assert_eq!(empty, None, "Pending tab must be consumed on take");
+    }
 
     #[test]
     fn aumid_detection() {

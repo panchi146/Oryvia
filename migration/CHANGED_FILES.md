@@ -1,6 +1,6 @@
 # Changed files — Stage1 Fixes Audit
 
-All paths are relative to C:\Users\phamv\Oryvia-Clean. New source identity remains Oryvia 1.0.0 / com.panchi146.oryvia. No original source file was deleted.
+All paths are relative to the migration workspace root. New source identity remains Oryvia 1.0.0 / com.panchi146.oryvia. No original source file was deleted.
 
 ## Current audit fixes, compared with the pre-fix Stage1 snapshot
 
@@ -181,7 +181,7 @@ All paths are relative to C:\Users\phamv\Oryvia-Clean. New source identity remai
 | Added | `tests/updater-local.test.mjs` |
 | Added | `tests/version-bump.test.mjs` |
 
-## Current follow-up: Custom retry, F:\Oryvia-Source (2026-11-08)
+## Current follow-up: Custom retry, project root (2026-11-08)
 
 The lists above describe historical migrations, including their original C: workspace. This follow-up modifies only:
 

@@ -26,7 +26,6 @@ dist-ssr
 
 # Tauri keys
 *.key
-*.key.pub
 
 # Marketing site — hosted separately (Apache, own domain), not part of this repo
 /website/
@@ -45,6 +44,7 @@ payload.zip
 
 # Local engineering chat reports (local development only, not part of public source tree)
 /docs/chat/
+/Oryvia_v1.0.2_Codex_Fix_Report.md
 
 # OS metadata
 Thumbs.db
@@ -56,3 +56,44 @@ $RECYCLE.BIN/
 *.tmp
 *.bak
 *~
+
+# Local work, credentials and private signing material
+/scratch/
+/.tauri/
+/.aws/
+/credentials/
+/secrets/
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*-private.pem
+id_rsa
+id_ed25519
+*.pfx
+*.p12
+*.jks
+
+# Build and test caches
+coverage/
+.cache/
+/cache/
+__pycache__/
+.vite/
+*.pyc
+*.tsbuildinfo
+
+# Generated release assets accidentally copied to the project root
+/Oryvia-Setup-*.exe
+/Oryvia_*_x64-setup.exe
+/Oryvia_*_x64-setup.exe.sig
+/oryvia-*-portable-windows-x64.zip
+/oryvia-*-source.zip
+/latest.json
+/notes.md
+/SHA256SUMS.txt
+/FINAL_GITHUB_*.md
+/FINAL_GITHUB_*_PATHS.txt
+/Oryvia_v*_Codex_*_Report.md
+/Oryvia_v*_Phase*_Report*.md

@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, emit } from "@tauri-apps/api/event";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { getVersion } from "@tauri-apps/api/app";
-import { type UpdateCheckResult, type UpdateStatus, statusFromUpdateResult, statusFromUpdateError, finishUpdateActivity } from "../updater";
+import { type UpdateCheckResult, type UpdateStatus, type UpdaterCoordinatorState, applyUpdateStateTransition, handleCheckErrorTransition, statusFromUpdateError, finishUpdateActivity } from "../updater";
 import { getStoredLanguage, translate } from "../i18n";
 import { useSettingsSync } from "../hooks/useSettingsSync";
 import { hexToHsl } from "../theme";
@@ -318,7 +318,6 @@ export function useSettings() {
 
     invoke<boolean>("has_battery").then(setHasBattery).catch(() => {});
 
-    checkForUpdates(false);
   }, []);
 
   useEffect(() => {
@@ -460,29 +459,72 @@ export function useSettings() {
     return () => clearTimeout(timeout);
   }, [cityName]);
 
-  // ── Update checker ──
+  // ── Authoritative Updater Coordinator State ──
+  const authoritativeStateRef = useRef<UpdaterCoordinatorState>({
+    status: "idle",
+    version: "",
+    lastSeq: 0,
+  });
+  const activeCheckRequestIdRef = useRef(0);
+
+  const commitStatusTransition = useCallback((nextStatus: UpdateStatus, nextVersion?: string) => {
+    const current = authoritativeStateRef.current;
+    const resolvedVersion = nextVersion !== undefined ? nextVersion : current.version;
+    authoritativeStateRef.current = {
+      ...current,
+      status: nextStatus,
+      version: resolvedVersion,
+    };
+    setUpdateStatus(nextStatus);
+    if (nextVersion !== undefined) {
+      setUpdateVersion(resolvedVersion);
+    }
+  }, []);
+
+  const applyCoordinatorUpdate = useCallback((incoming: UpdateCheckResult | null | undefined) => {
+    if (!incoming) return;
+    const current = authoritativeStateRef.current;
+    const next = applyUpdateStateTransition(current, incoming);
+    authoritativeStateRef.current = next;
+    setUpdateStatus(next.status);
+    setUpdateVersion(next.version);
+  }, []);
+
   const checkForUpdates = async (manual = true) => {
-    setUpdateStatus("checking");
+    if (authoritativeStateRef.current.status === "downloading" || authoritativeStateRef.current.status === "installing") {
+      return;
+    }
+    const reqId = ++activeCheckRequestIdRef.current;
+    commitStatusTransition("checking");
     try {
       const result = await invoke<UpdateCheckResult>("check_for_updates", { force: manual });
-      setUpdateStatus(statusFromUpdateResult(result));
-      setUpdateVersion(result.version ?? "");
+      if (reqId === activeCheckRequestIdRef.current) {
+        applyCoordinatorUpdate(result);
+      }
     } catch (e) {
-      const status = statusFromUpdateError(e);
-      if (status === "error") console.error("Updater error:", e);
-      setUpdateStatus(status);
+      const { nextState, applied } = handleCheckErrorTransition(
+        authoritativeStateRef.current,
+        reqId,
+        activeCheckRequestIdRef.current,
+        e
+      );
+      if (applied) {
+        if (nextState.status === "error") console.error("Updater error:", e);
+        authoritativeStateRef.current = nextState;
+        setUpdateStatus(nextState.status);
+      }
     }
   };
 
   const installUpdate = async () => {
     try {
-      setUpdateStatus("downloading");
+      commitStatusTransition("downloading");
       await invoke("install_update");
-      setUpdateStatus("idle");
+      commitStatusTransition("idle");
     } catch (e) {
       const status = statusFromUpdateError(e);
       if (status === "error") console.error(e);
-      setUpdateStatus(status);
+      commitStatusTransition(status);
     }
   };
 
@@ -491,20 +533,52 @@ export function useSettings() {
     const unlisten = listen<{ status: string; progress?: number }>("auto-update-status", (event) => {
       switch (event.payload.status) {
         case "downloading":
-          setUpdateStatus("downloading");
+          commitStatusTransition("downloading");
           break;
         case "installing":
-          setUpdateStatus("installing");
+          commitStatusTransition("installing");
           break;
         case "done":
-          setUpdateStatus(finishUpdateActivity);
+          commitStatusTransition(finishUpdateActivity(authoritativeStateRef.current.status));
           break;
       }
     });
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, []);
+  }, [commitStatusTransition]);
+
+  // ── Synchronize update state on mount and listen to update-available events ──
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+
+    // Sequential registration: Register event listener FIRST so no in-flight update is missed,
+    // then query current snapshot. All update payloads pass through applyCoordinatorUpdate.
+    // Listener stays stable for component lifetime; does not re-register on version/status changes.
+    listen<UpdateCheckResult>("update-available", (event) => {
+      if (disposed || !event.payload) return;
+      applyCoordinatorUpdate(event.payload);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+          return;
+        }
+        unlisten = fn;
+        return invoke<UpdateCheckResult>("get_update_state");
+      })
+      .then((state) => {
+        if (disposed || !state) return;
+        applyCoordinatorUpdate(state);
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [applyCoordinatorUpdate]);
 
   // ── Autostart ──
   const toggleAutostart = async () => {

@@ -16,7 +16,7 @@
 
 [![Giấy phép](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-GPL--3.0--only-blue.svg)](../../LICENSE)
 ![Nền tảng](https://img.shields.io/badge/n%E1%BB%81n%20t%E1%BA%A3ng-Windows%2010%20%2F%2011-0078D6?logo=windows&logoColor=white)
-[![Phiên bản](https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.0.1-green.svg)](https://github.com/panchi146/Oryvia/releases)
+[![Phiên bản](https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.0.2-green.svg)](https://github.com/panchi146/Oryvia/releases)
 
 [**Tải về**](https://github.com/panchi146/Oryvia/releases) &nbsp;·&nbsp; [Tính năng](#tính-năng) &nbsp;·&nbsp; [Dynamic Island](#dynamic-island-the-notch) &nbsp;·&nbsp; [Thanh Dock](#thanh-dock-the-dock) &nbsp;·&nbsp; [Đa màn hình](#đa-màn-hình) &nbsp;·&nbsp; [Cài đặt](../guides/SETTINGS.md) &nbsp;·&nbsp; [Biên dịch từ nguồn](#biên-dịch-từ-mã-nguồn)
 
@@ -107,12 +107,14 @@ Các màn hình phụ được tạo cửa sổ riêng, do đó chế độ **T�
 
 ## Cài đặt
 
+**Candidate 1.0.2 đã được build, xác minh chữ ký updater và mã băm artifact. Bản này đang chờ duyệt phát hành và chưa được công bố.**
+
 1. Tải về từ trang [Releases chính thức](https://github.com/panchi146/Oryvia/releases):
-   - **Bản cài đặt Custom Setup (Khuyến nghị):** `Oryvia-Setup-1.0.1.exe` — giao diện đồ họa hiện đại, chọn cài **Chỉ cho tôi** hoặc **Tất cả người dùng** (hỏi quyền Administrator một lần), có cơ chế giao dịch rollback tự động và tính năng gửi góp ý khi gỡ cài đặt.
+   - **Bản cài đặt Custom Setup (Khuyến nghị):** `Oryvia-Setup-1.0.2.exe` — giao diện đồ họa hiện đại, chọn cài **Chỉ cho tôi** hoặc **Tất cả người dùng** (hỏi quyền Administrator một lần), có cơ chế giao dịch rollback tự động và tính năng gửi góp ý khi gỡ cài đặt.
 2. Chọn **Chỉ cho tôi** hoặc **Tất cả người dùng**. Bản cài đặt cho tất cả người dùng sẽ yêu cầu quyền Quản trị viên một lần.
 3. Oryvia khởi động với hoạt ảnh ngắn, sau đó Notch và Dock sẽ xuất hiện đồng thời.
 
-Oryvia hỗ trợ tự động cập nhật qua Tauri Updater v2 với các gói NSIS đã ký Minisign (`Oryvia_1.0.1_x64-setup.exe.sig`). Các tệp thực thi review hiện tại chưa đăng ký chứng chỉ thương mại Authenticode (`NotSigned`). Lưu ý: Luồng cập nhật OTA trực tuyến (1.0.0 → 1.0.1) đang trong giai đoạn thử nghiệm; khuyến nghị cài đặt hoặc nâng cấp trực tiếp qua `Oryvia-Setup-1.0.1.exe`.
+Oryvia sử dụng Tauri Updater v2 với chữ ký Minisign cho gói NSIS (`Oryvia_1.0.2_x64-setup.exe.sig`). Minisign không phải chứng chỉ Authenticode; các tệp thực thi chưa được ký Authenticode. Luồng OTA online **1.0.1 → 1.0.2**, installer/UAC và uninstall của candidate này chưa được nghiệm thu runtime. Sau khi được duyệt phát hành, có thể cài/nâng cấp bằng `Oryvia-Setup-1.0.2.exe`; cài đặt cục bộ không chứng minh OTA online đã hoạt động.
 
 **Gỡ cài đặt** từ Windows Settings › Apps, hoặc từ nút trong **Cài đặt › Về Oryvia**. Cả hai cách đều gỡ sạch ứng dụng, khôi phục thanh taskbar gốc nguyên vẹn và cung cấp hộp thoại gửi phản hồi tự động mở trang issue GitHub trên trình duyệt.
 

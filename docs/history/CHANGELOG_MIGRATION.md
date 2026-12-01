@@ -17,7 +17,7 @@ Hai ZIP gốc được giữ nguyên:
 
 Custom giải nén trực tiếp tại gốc; ZIP 1.9.1 có thư mục bao `Nectar-main`. Main App và Custom Installer là hai dự án React/Tauri riêng; NSIS vẫn là artifact của updater v2. Các manifest executable xác nhận Custom 1.4.1 và upstream 1.9.1. PROJECT_SPEC.md cũ tự ghi 1.4.3; đó là tài liệu kế thừa, không được dùng để suy ra version executable.
 
-Đường dẫn `C:\Users\phamv\Oryvia-Clean` chưa tồn tại khi bắt đầu và đã được tạo mới. Có snapshot độc lập của baseline và bước an toàn trong vùng làm việc. `migration/baseline-sha256.json` và `migration/safety-sha256.json` lưu inventory tương ứng. Không sửa trạng thái Git của dự án cũ, không tạo commit tự động.
+Đường dẫn `<migration-workspace>` chưa tồn tại khi bắt đầu và đã được tạo mới. Có snapshot độc lập của baseline và bước an toàn trong vùng làm việc. `migration/baseline-sha256.json` và `migration/safety-sha256.json` lưu inventory tương ứng. Không sửa trạng thái Git của dự án cũ, không tạo commit tự động.
 
 Ba nhóm thay đổi có patch riêng, thứ tự áp dụng:
 
@@ -114,7 +114,7 @@ Có cảnh báo môi trường Cargo incremental hard-link phải chuyển sang 
 
 Danh sách đầy đủ file thay đổi: **`migration/CHANGED_FILES.md`**. Kiểm tra môi trường và lệnh tái lập: **`migration/VALIDATION.md`**. Hash/package verification của ZIP nằm ở tệp bàn giao bên cạnh ZIP để tránh vòng lặp hash tự tham chiếu.
 
-## 2026-11-08 follow-up — Custom uninstall retry (current F:\Oryvia-Source)
+## 2026-11-08 follow-up — Custom uninstall retry (current <project-root>)
 
 Fix Implemented / fixture validated; user Windows E2E pending. The previous missing-Main/manual-cleanup limitation is superseded: Custom entry-point logic validates path, marker scope and registry ownership, then restores through Main if present or current-user marker-based Win32 recovery only if Main is confirmed missing. Other execution failures and nonzero exit status stop clearly. taskbar_hidden.flag is retained on fallback restoration failure; Settings are never changed. Existing native fallback, cleanup order, helper retention and finalizer/marker policy remain unchanged.
 

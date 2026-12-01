@@ -1,0 +1,4 @@
+# SOURCE_MANIFEST.sha256 hashes exact file bytes. Preserve those bytes across
+# Git add/archive/checkout on every platform, including existing mixed endings.
+# Editors may choose endings for new files; do not renormalize release inputs.
+* -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

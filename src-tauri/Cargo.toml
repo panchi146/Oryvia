@@ -1,6 +1,6 @@
 [package]
 name = "oryvia"
-version = "1.0.1"
+version = "1.0.2"
 description = "Oryvia desktop island and dock for Windows, derived from Nectar and Bloom"
 authors = ["Panchi146", "kua8 and contributors (upstream Nectar)", "Sehajveer Singh (upstream Bloom)"]
 edition = "2021"

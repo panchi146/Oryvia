@@ -1,4 +1,4 @@
-﻿import { StrictMode, useState, useEffect } from "react";
+﻿import { StrictMode, useState, useEffect, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect, EffectState } from "@tauri-apps/api/window";
@@ -19,6 +19,7 @@ import {
 import type { SettingsTab } from "./settings/index";
 import { useI18n } from "./i18n";
 import { initTheme } from "./theme";
+import { resolveSettingsNavigation, type SettingsNavPayload, type SettingsNavState } from "./updater";
 import "./Settings.css";
 
 const appWindow = getCurrentWebviewWindow();
@@ -41,12 +42,60 @@ function SettingsApp() {
     return initTheme();
   }, []);
 
+  const activeTabRef = useRef<SettingsTab>(activeTab);
+  activeTabRef.current = activeTab;
+
+  const lastNavSeqRef = useRef(0);
+  const userSelectedRef = useRef(false);
+
+  const switchTab = useCallback((tab: SettingsTab) => {
+    userSelectedRef.current = true;
+    activeTabRef.current = tab;
+    setActiveTab(tab);
+  }, []);
+
   useEffect(() => {
-    const unlisten = listen<string>("settings-navigate", (e) => {
-      if (e.payload === "calendar-sync") setActiveTab("calendar-sync");
-    });
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+
+    const handleNavigation = (nav: SettingsNavPayload | null | undefined, source: "pending" | "event") => {
+      const current: SettingsNavState = {
+        activeTab: activeTabRef.current,
+        lastSeq: lastNavSeqRef.current,
+        userSelected: userSelectedRef.current,
+      };
+      const resolved = resolveSettingsNavigation(current, nav, source);
+      if (resolved.activeTab !== activeTabRef.current) {
+        activeTabRef.current = resolved.activeTab as SettingsTab;
+        setActiveTab(resolved.activeTab as SettingsTab);
+      }
+      lastNavSeqRef.current = resolved.lastSeq;
+      userSelectedRef.current = resolved.userSelected;
+    };
+
+    // Sequential registration: Register event listener FIRST, then consume pending cold-launch tab.
+    // Listener remains stable for component lifetime without re-registering on tab changes.
+    listen<SettingsNavPayload>("settings-navigate", (e) => {
+      if (disposed || !e.payload) return;
+      handleNavigation(e.payload, "event");
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+          return;
+        }
+        unlisten = fn;
+        return invoke<SettingsNavPayload | null>("get_pending_settings_tab");
+      })
+      .then((pending) => {
+        if (disposed || !pending) return;
+        handleNavigation(pending, "pending");
+      })
+      .catch((e) => console.error("Settings navigation error:", e));
+
     return () => {
-      unlisten.then((fn) => fn());
+      disposed = true;
+      unlisten?.();
     };
   }, []);
 
@@ -81,7 +130,7 @@ function SettingsApp() {
             <button
               key={id}
               className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
-              onClick={() => setActiveTab(id)}
+              onClick={() => switchTab(id)}
             >
               <div className="sidebar-tab-icon">
                 <Icon size={14} strokeWidth={1.5} />
@@ -126,10 +175,10 @@ function SettingsApp() {
               handleScaleChange={settings.handleScaleChange}
             />
           )}
-          {activeTab === "calendar-sync" && <CalendarSyncPage onBack={() => setActiveTab("notch")} />}
+          {activeTab === "calendar-sync" && <CalendarSyncPage onBack={() => switchTab("notch")} />}
           {activeTab === "notch" && (
             <NotchTab
-              onOpenCalendarSync={() => setActiveTab("calendar-sync")}
+              onOpenCalendarSync={() => switchTab("calendar-sync")}
               notchMode={settings.notchMode}
               setNotchModeValue={settings.setNotchModeValue}
               monitors={settings.monitors}

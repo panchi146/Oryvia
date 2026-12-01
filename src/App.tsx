@@ -325,9 +325,30 @@ export const Visualizer = memo(function Visualizer({ isPlaying, bars = 5, height
   );
 });
 
-function UpdateActivity() {
+function UpdateActivity({ onClick, tooltip }: { onClick?: (e: React.MouseEvent | React.KeyboardEvent) => void; tooltip?: string }) {
   return (
-    <div className="update-activity">
+    <button
+      type="button"
+      className="update-activity"
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          onClick?.(e);
+        }
+      }}
+      title={tooltip}
+      aria-label={tooltip || "Update Available"}
+      style={{
+        background: 'transparent',
+        border: 'none',
+        padding: 0,
+        margin: 0,
+        cursor: 'pointer',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
       <motion.div
         className="update-activity-glow"
         animate={{ opacity: [0.5, 1, 0.5], scale: [0.9, 1, 0.9] }}
@@ -338,7 +359,7 @@ function UpdateActivity() {
           <path d="M6 12l6 6 6-6" />
         </svg>
       </motion.div>
-    </div>
+    </button>
   );
 }
 
@@ -553,10 +574,22 @@ function App() {
   const isNotchWindow = windowLabel === 'main' || windowLabel.startsWith('main-');
   // Update state
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [availableUpdateVersion, setAvailableUpdateVersion] = useState<string>("");
   const [showUpdateIndicator, setShowUpdateIndicator] = useState(() => localStorage.getItem("nectar-show-update-indicator") !== "false");
   const [showUpdatePulse, setShowUpdatePulse] = useState(false);
-  const hasTriggeredStartupUpdatePulseRef = useRef(false);
+  const lastNotifiedVersionRef = useRef<string | null>(null);
   const showUpdateIndicatorRef = useRef(showUpdateIndicator);
+
+  const openAboutSettings = useCallback((e?: React.MouseEvent | React.KeyboardEvent) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    invoke("open_settings_window", { tab: "about" }).catch((err) => {
+      console.error("Failed to open settings about tab:", err);
+    });
+  }, []);
+
   useEffect(() => {
     showUpdateIndicatorRef.current = showUpdateIndicator;
     if (!showUpdateIndicator) {
@@ -569,8 +602,10 @@ function App() {
     notchModeRef.current = notchMode;
   }, [notchMode]);
 
-  const triggerUpdateNotification = useCallback(() => {
+  const triggerUpdateNotification = useCallback((version?: string) => {
     if (!showUpdateIndicatorRef.current) return;
+    if (version && lastNotifiedVersionRef.current === version) return;
+    if (version) lastNotifiedVersionRef.current = version;
     setShowUpdatePulse(true);
     if (notchModeRef.current === 'peek') triggerEventPeek(6000);
     if (updatePulseTimerRef.current) clearTimeout(updatePulseTimerRef.current);
@@ -579,37 +614,47 @@ function App() {
     }, 6000);
   }, [triggerEventPeek]);
 
+  const lastUpdateSeqRef = useRef(0);
   useEffect(() => {
     if (windowLabel !== 'main') return;
 
     let unlisten: (() => void) | undefined;
     let disposed = false;
 
-    listen<UpdateCheckResult>("update-available", (event) => {
-      const isAvail = Boolean(event.payload?.available);
+    const applyState = (payload: UpdateCheckResult) => {
+      const incomingSeq = payload.seq ?? 0;
+      if (incomingSeq === 0 && lastUpdateSeqRef.current > 0) return;
+      if (incomingSeq > 0 && incomingSeq < lastUpdateSeqRef.current) return;
+      if (incomingSeq > 0) lastUpdateSeqRef.current = incomingSeq;
+
+      const isAvail = Boolean(payload.available);
       setUpdateAvailable(isAvail);
-      if (!isAvail) {
+      if (isAvail && payload.version) {
+        setAvailableUpdateVersion(payload.version);
+        triggerUpdateNotification(payload.version);
+      } else {
+        setAvailableUpdateVersion("");
         setShowUpdatePulse(false);
         if (updatePulseTimerRef.current) clearTimeout(updatePulseTimerRef.current);
-        return;
       }
-      if (!hasTriggeredStartupUpdatePulseRef.current) {
-        hasTriggeredStartupUpdatePulseRef.current = true;
-        triggerUpdateNotification();
-      }
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
-    });
+    };
 
-    invoke<UpdateCheckResult>("get_update_state")
-      .then((state) => {
-        const isAvail = Boolean(state?.available);
-        setUpdateAvailable(isAvail);
-        if (isAvail && !hasTriggeredStartupUpdatePulseRef.current) {
-          hasTriggeredStartupUpdatePulseRef.current = true;
-          triggerUpdateNotification();
+    // Sequential registration: register listener FIRST, then query current snapshot.
+    listen<UpdateCheckResult>("update-available", (event) => {
+      if (disposed || !event.payload) return;
+      applyState(event.payload);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+          return;
         }
+        unlisten = fn;
+        return invoke<UpdateCheckResult>("get_update_state");
+      })
+      .then((state) => {
+        if (disposed || !state) return;
+        applyState(state);
       })
       .catch((e) => console.error("Failed to read update state:", e));
 
@@ -3202,10 +3247,19 @@ function App() {
                               exit={{ opacity: 0, scale: 1.04 }}
                               transition={{ duration: 0.15, ease: "easeOut" }}
                               className="power-pulse-content"
+                              role="button"
+                              tabIndex={0}
+                              onClick={openAboutSettings}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') openAboutSettings(e);
+                              }}
+                              style={{ cursor: 'pointer' }}
+                              aria-label={`${t("settings.tab.about")}: ${t("notch.update.available")}`}
+                              title={t("notch.update.tooltip", { version: availableUpdateVersion || "" })}
                             >
                               <GreenDownArrowIcon />
                               <span className="label" style={{ color: "#32D74B" }}>
-                                Update Available
+                                {availableUpdateVersion ? t("settings.about.update.available", { version: availableUpdateVersion }) : t("notch.update.available")}
                               </span>
                             </motion.div>
                           ) : (
@@ -3217,7 +3271,32 @@ function App() {
                               transition={{ duration: 0.15, ease: "easeOut" }}
                               className="power-pulse-content"
                             >
-                              {updateAvailable && <GreenDownArrowIcon />}
+                              {updateAvailable && showUpdateIndicator && (
+                                <button
+                                  type="button"
+                                  className="pulse-update-btn"
+                                  onClick={openAboutSettings}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      openAboutSettings(e);
+                                    }
+                                  }}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    padding: 0,
+                                    margin: 0,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                  title={t("notch.update.tooltip", { version: availableUpdateVersion || "" })}
+                                  aria-label={`${t("settings.tab.about")}: ${t("notch.update.available")}`}
+                                >
+                                  <GreenDownArrowIcon />
+                                </button>
+                              )}
                               <BatteryIcon charging={isCharging} level={batteryLevel} threshold={lowBatteryThreshold} />
                               <span className="label" style={{ color: showLowBatteryPulse ? "#FF453A" : "inherit" }}>
                                 {showLowBatteryPulse ? "Low Battery" : (isCharging ? "Charging" : "On Battery")} • {batteryLevel}%
@@ -3242,7 +3321,10 @@ function App() {
                                     animate={{ scale: 1, opacity: 1 }}
                                     exit={{ scale: 0.8, opacity: 0 }}
                                   >
-                                    <UpdateActivity />
+                                    <UpdateActivity
+                                      onClick={openAboutSettings}
+                                      tooltip={t("notch.update.tooltip", { version: availableUpdateVersion || "" })}
+                                    />
                                   </motion.div>
                                 </AnimatePresence>
                               ) : isCompactMusicActive && settingsVisualizerEnabled ? (

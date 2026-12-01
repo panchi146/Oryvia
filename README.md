@@ -16,7 +16,7 @@
 
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?logo=windows&logoColor=white)
-[![Version](https://img.shields.io/badge/version-1.0.1-green.svg)](https://github.com/panchi146/Oryvia/releases)
+[![Version](https://img.shields.io/badge/version-1.0.2-green.svg)](https://github.com/panchi146/Oryvia/releases)
 
 [**Download**](https://github.com/panchi146/Oryvia/releases) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [The Notch](#the-notch) &nbsp;·&nbsp; [The Dock](#the-dock) &nbsp;·&nbsp; [Multiple monitors](#multiple-monitors) &nbsp;·&nbsp; [Settings](docs/guides/SETTINGS.md) &nbsp;·&nbsp; [Build from source](#build-from-source)
 
@@ -107,12 +107,14 @@ Extra monitors get their own windows, so **All Monitors** uses somewhat more CPU
 
 ## Install
 
+**The 1.0.2 release candidate has been built and its updater signature and artifact hashes verified. It is awaiting release approval and has not been published.**
+
 1. Download from the [releases page](https://github.com/panchi146/Oryvia/releases):
-   - **Custom Setup (Recommended):** `Oryvia-Setup-1.0.1.exe` — graphical installer featuring per-user / all-users installation, transactional rollback safety, and an uninstall feedback prompt.
+   - **Custom Setup (Recommended):** `Oryvia-Setup-1.0.2.exe` — graphical installer featuring per-user / all-users installation, transactional rollback safety, and an uninstall feedback prompt.
 2. Choose **Just me** or **All users**. An all-users install asks for administrator permission once.
 3. Oryvia starts with a short splash animation, then the notch and dock appear together.
 
-Oryvia supports auto-updates via Tauri Updater v2 with Minisign-signed NSIS packages (`Oryvia_1.0.1_x64-setup.exe.sig`). Current binaries are open-source and not signed with commercial Authenticode (`NotSigned`). Note: The live online update stream (1.0.0 → 1.0.1) has not yet been runtime verified on end-user hardware; manual installation or upgrade via `Oryvia-Setup-1.0.1.exe` is recommended.
+Oryvia uses Tauri Updater v2 with Minisign signatures for NSIS packages (`Oryvia_1.0.2_x64-setup.exe.sig`). Minisign is separate from Authenticode; the executables are not Authenticode-signed. Online OTA **1.0.1 → 1.0.2**, installer/UAC and uninstall runtime acceptance have not been verified for this candidate. After release approval, install or upgrade with `Oryvia-Setup-1.0.2.exe`; a local installation does not establish that online OTA works.
 
 **Uninstall** from Windows Settings › Apps, or from **Settings › About** inside Oryvia. Both remove the app and restore your native taskbar safely, with an optional feedback dialog opening a pre-filled GitHub issue in your browser.
 

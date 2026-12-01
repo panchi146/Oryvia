@@ -96,6 +96,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             hide_native_osd,
             open_settings_window,
+            get_pending_settings_tab,
             open_calendar_window,
             open_tray_window,
             open_wifi_settings,
@@ -246,6 +247,7 @@ fn main() {
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
                     updater::run_startup_check(app_handle).await;
                 });
             }
@@ -319,7 +321,7 @@ fn main() {
                         loop {
                             let result = unsafe { WaitForSingleObject(h_event, INFINITE) };
                             if result == WAIT_OBJECT_0 {
-                                crate::commands::open_settings_window(app_handle.clone());
+                                crate::commands::open_settings_window(app_handle.clone(), None);
                             }
                         }
                     });
@@ -393,7 +395,7 @@ fn main() {
                             ah.restart();
                         }
                         "settings" => {
-                            crate::commands::open_settings_window(ah.clone());
+                            crate::commands::open_settings_window(ah.clone(), None);
                         }
                         "calendar" => {
                             crate::commands::open_calendar_window(ah.clone());
@@ -407,7 +409,7 @@ fn main() {
                             ..
                         } = event
                         {
-                            crate::commands::open_settings_window(tray.app_handle().clone());
+                            crate::commands::open_settings_window(tray.app_handle().clone(), None);
                         }
                     })
                     .build(app)?;
